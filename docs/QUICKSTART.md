@@ -57,7 +57,7 @@ curl 'http://127.0.0.1:9443/mypsn/api/discovery?status=online&kind=game'
 ## 3. Проверки
 
 ```sh
-npm test             # 12 тестов myPSN2 + 83 теста ядра Freedom
+npm test             # 21 тест myPSN2 + 83 теста ядра Freedom
 npm run test:core    # только интеграционные тесты myPSN2
 npm run test:upstream# только тесты базы
 npm run check:vendor # сверка импортированных файлов с upstream-манифестом

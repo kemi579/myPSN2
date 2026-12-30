@@ -14,6 +14,8 @@ vendor/freedom-network/    → импортированная база Freedom N
 docs/ARCHITECTURE.md       → разбор архитектуры, что брать/переписывать, план корпоративных узлов
 docs/QUICKSTART.md         → запуск, первые API-вызовы, проверки
 docs/CONSOLE.md            → eboot.bin, resident ELF и сборка через GitHub Actions
+docs/SWITCH-USER.md        → своё меню через Switch User вместо Sony: цель, причины чёрного экрана, план
+docs/SESSION-2026-12-30.md → отчёт о сессии: анализ, инструменты этапов 1–2, дампы 14.40, следующий шаг на консоли
 tools/console/             → генерация ассетов, branding и staging консольных артефактов
 .github/workflows/         → backend, native title и payload CI
 test/                      → интеграционные тесты myPSN2
@@ -33,7 +35,7 @@ npm start
 ## Проверки
 
 ```sh
-npm test             # 12 тестов myPSN2 + 83 теста ядра Freedom (1 fixture пропущен upstream)
+npm test             # 21 тест myPSN2 + 83 теста ядра Freedom (1 fixture пропущен upstream)
 npm run check:vendor # 0 неподтверждённых изменений в vendor/freedom-network
 ```
 
