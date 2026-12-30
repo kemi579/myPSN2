@@ -87,6 +87,24 @@ jobs:
       - name: Stage, brand, and build the title
         run: bash tools/console/stage-title.sh
 
+      - name: Verify the complete title folder
+        run: |
+          set -euo pipefail
+          title_dir="build/client-native/dist/$MYPSN2_TITLE_ID"
+          for required in \
+            eboot.bin \
+            sce_sys/param.json \
+            sce_sys/icon0.png \
+            sce_module/libc.prx \
+            assets/login.tiled.deflate \
+            assets/register.tiled.deflate \
+            assets/font.bin; do
+            test -s "$title_dir/$required" || {
+              echo "::error::missing or empty title file: $title_dir/$required"
+              exit 1
+            }
+          done
+
       - name: Write checksums
         working-directory: build/client-native/dist
         run: |
@@ -102,8 +120,7 @@ jobs:
             build/client-native/dist/*.ffpfsc
             build/client-native/dist/SHA256SUMS
             build/client-native/dist/*.sha256
-            build/client-native/dist/${{ env.MYPSN2_TITLE_ID }}/eboot.bin
-            build/client-native/dist/${{ env.MYPSN2_TITLE_ID }}/sce_sys/param.json
+            build/client-native/dist/${{ env.MYPSN2_TITLE_ID }}/
           if-no-files-found: error
           compression-level: 0
           retention-days: 14

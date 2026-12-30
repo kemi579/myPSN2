@@ -41,14 +41,22 @@ payload. Для release-тега также установите `MYPSN2_HOST` �
 `MYPSN2_TITLE_ID`; тег должен точно совпадать с `MYPSN2_CONTENT_VERSION`
 (по умолчанию `01.000.000`, то же значение в `contentVersion` upstream).
 
-Artifact содержит:
+Artifact содержит полный title folder, а не только `eboot.bin`:
 
 ```text
 <titleId>.ffpfsc
 <titleId>/eboot.bin
 <titleId>/sce_sys/param.json
+<titleId>/sce_sys/icon0.png
+<titleId>/sce_module/libc.prx
+<titleId>/assets/login.tiled.deflate
+<titleId>/assets/register.tiled.deflate
+<titleId>/assets/font.bin
 SHA256SUMS
 ```
+
+Для установки нужен полный folder или образ, поддерживаемый твоим loader. Одного
+`eboot.bin` через USB недостаточно: PS5 не регистрирует и не монтирует титл автоматически.
 
 ### Resident payload
 
