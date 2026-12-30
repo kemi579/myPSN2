@@ -128,7 +128,6 @@ make -C "$source_dir" -j"${BUILD_JOBS:-2}" install DESTDIR="$install_dir"
     echo "build-payload-sdk: installed SDK has no target/lib/crt1.o" >&2
     exit 1
 }
-printf 'Verify installed CRT object\n'
 cmp "$source_dir/crt/crt1.o" "$install_dir/target/lib/crt1.o"
 
 # Link a real payload ELF with the installed CRT. This catches a source-only
@@ -136,13 +135,12 @@ cmp "$source_dir/crt/crt1.o" "$install_dir/target/lib/crt1.o"
 make -C "$source_dir/samples/hello_world" clean all PS5_PAYLOAD_SDK="$install_dir"
 cp "$source_dir/crt/crt1.o" "$verify_dir/crt1.o"
 cp "$source_dir/samples/hello_world/hello_world.elf" "$verify_dir/hello_world.elf"
-printf 'Disassemble CRT object and linked sample\n'
-set -x
 "$objdump" -d "$verify_dir/crt1.o" > "$verify_dir/crt1.o.disasm.txt"
 "$objdump" -d "$verify_dir/hello_world.elf" > "$verify_dir/hello_world.elf.disasm.txt"
+# Keep the symbol listing instead of piping llvm-nm into grep -q. With
+# pipefail, grep can close the pipe early and make llvm-nm fail on write.
 "$nm" "$verify_dir/crt1.o" > "$verify_dir/crt1.o.nm.txt"
 grep -q '__kernel_init' "$verify_dir/crt1.o.nm.txt"
-set +x
 
 for binary in crt1.o hello_world.elf; do
     if ! grep -Eq '0x14400000|14400000' "$verify_dir/$binary.disasm.txt"; then
