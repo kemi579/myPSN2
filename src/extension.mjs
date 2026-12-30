@@ -42,6 +42,8 @@ export function createMyPsnExtension({ config, orgs }) {
         version: "0.1.0",
         base: "freedom-network",
         region: config.region,
+        hostName: config.hostName,
+        consoleTitleId: config.consoleTitleId || "PPSA93939",
         inviteRequired: config.inviteRequired,
         accounts,
         online,
@@ -72,7 +74,14 @@ export function createMyPsnExtension({ config, orgs }) {
       const online = core.db.prepare("SELECT COUNT(*) AS c FROM users WHERE onlineStatus!='offline'").get().c;
       const friendships = core.db.prepare("SELECT COUNT(*) AS c FROM relationships WHERE accepted=1").get().c;
       return send(res, 200, {
-        network: { name: config.name, region: config.region, version: "0.1.0", base: "freedom-network" },
+        network: {
+          name: config.name,
+          region: config.region,
+          version: "0.1.0",
+          base: "freedom-network",
+          hostName: config.hostName,
+          consoleTitleId: config.consoleTitleId || "PPSA93939",
+        },
         stats: { accounts, online, friendships, ...orgs.stats() },
         organizations: orgs.list(),
         nodes: orgs.discovery({ status: "all" }),

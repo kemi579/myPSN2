@@ -8,6 +8,9 @@ export function loadConfig(env = process.env) {
     port: Number(env.MYPSN_PORT || env.FREEDOM_PORT || 9443),
     name: env.MYPSN_NAME || "myPSN2",
     region: env.MYPSN_REGION || "local",
+    // Console-facing hostname the native title and the resident payload are built with.
+    hostName: (env.FREEDOM_HOST || "").trim(),
+    consoleTitleId: (env.MYPSN2_TITLE_ID || "PPSA93939").trim(),
     dataDir,
     logDir,
     inviteCode: (env.FREEDOM_INVITE_CODE || "").trim(),

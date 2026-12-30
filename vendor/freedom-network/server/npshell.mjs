@@ -43,7 +43,7 @@ function sessionOwnerAccountId(s) {
 // ASM, OAuth, RNPS bundle proxy). Rewritten Sony hostnames on the console all
 // land here via server.example.invalid, so routing is by path, not by host.
 
-const F_HOST = "server.example.invalid";
+const F_HOST = process.env.FREEDOM_HOST || "server.example.invalid";
 const fields = "accountId,onlineId,aboutMe,onlineStatus,playingTitleId,playingTitleName,platform,lastOnlineDate";
 const now = () => new Date().toISOString();
 const STALE_SOLO_MS = 12 * 60 * 60 * 1000;

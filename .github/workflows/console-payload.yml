@@ -1,0 +1,107 @@
+# myPSN2 resident payload (freedom_community ELF).
+#
+# Manual only: the build needs a private, account-bound activation template that
+# upstream deliberately removed from the public snapshot. Store it as the
+# PS5_AUTH_DAT_PRIVATE_H repository secret (the whole C header, base64-encoded)
+# or PS5_AUTH_DAT_PRIVATE_H_TEXT (plain header text). Without it the job fails
+# with an explicit error; the template is never fabricated or committed.
+name: Console payload
+
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: "Console-facing DNS name (empty = repo variable MYPSN2_HOST)"
+        required: false
+        default: ""
+      host_ip:
+        description: "IPv4 the payload dials for voice/saves (empty = MYPSN2_HOST_IP)"
+        required: false
+        default: ""
+      title_id:
+        description: "PPSA12345 title ID shared with the Sign In title"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: payload-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the resident ELF candidates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      MYPSN2_HOST: ${{ inputs.host || vars.MYPSN2_HOST || 'server.example.invalid' }}
+      MYPSN2_HOST_IP: ${{ inputs.host_ip || vars.MYPSN2_HOST_IP || '192.0.2.100' }}
+      MYPSN2_TITLE_ID: ${{ inputs.title_id || vars.MYPSN2_TITLE_ID || 'PPSA93939' }}
+      ZIG_VERSION: "0.13.0"
+      PS5_SDK_URL: "https://github.com/ps5-payload-dev/sdk/releases/download/v0.42/ps5-payload-sdk.zip"
+      PS5_SDK_SHA256: "8cfbc7cd5811e719eb4f0c47eea668d3dc7b40bc8ab11c4a5031d40c23ec02da"
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13"
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes make tar unzip wget xz-utils vim-common file git binutils
+
+      - name: Install zig
+        run: |
+          set -euo pipefail
+          archive="zig-linux-x86_64-${ZIG_VERSION}.tar.xz"
+          wget -q "https://ziglang.org/download/${ZIG_VERSION}/${archive}"
+          mkdir -p "$RUNNER_TEMP/zig"
+          tar -xJf "$archive" -C "$RUNNER_TEMP/zig" --strip-components=1
+          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/zig:$PATH"
+          zig version
+
+      - name: Install the PS5 payload SDK
+        run: |
+          set -euo pipefail
+          wget -q "$PS5_SDK_URL" -O ps5-payload-sdk.zip
+          printf '%s  %s\n' "$PS5_SDK_SHA256" ps5-payload-sdk.zip | sha256sum --check --strict
+          unzip -q -o ps5-payload-sdk.zip -d "$RUNNER_TEMP"
+          test -x "$RUNNER_TEMP/ps5-payload-sdk/bin/prospero-lld"
+          echo "PS5_PAYLOAD_SDK=$RUNNER_TEMP/ps5-payload-sdk" >> "$GITHUB_ENV"
+
+      - name: Materialize the private activation template
+        env:
+          TEMPLATE_B64: ${{ secrets.PS5_AUTH_DAT_PRIVATE_H }}
+          TEMPLATE_TEXT: ${{ secrets.PS5_AUTH_DAT_PRIVATE_H_TEXT }}
+        run: |
+          set -euo pipefail
+          mkdir -p .offact-templates
+          if [[ -n $TEMPLATE_B64 ]]; then
+            printf '%s' "$TEMPLATE_B64" | base64 -d > .offact-templates/auth_dat.private.h
+          elif [[ -n $TEMPLATE_TEXT ]]; then
+            printf '%s\n' "$TEMPLATE_TEXT" > .offact-templates/auth_dat.private.h
+          else
+            echo "::error::set the PS5_AUTH_DAT_PRIVATE_H secret (base64 of the C header defining auth_dat[])"
+            exit 1
+          fi
+          grep -q 'auth_dat' .offact-templates/auth_dat.private.h
+          echo "activation template staged: $(wc -c < .offact-templates/auth_dat.private.h) bytes"
+
+      - name: Stage, brand, and build the payload
+        run: bash tools/console/stage-payload.sh
+
+      - name: Upload payload candidates
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mypsn2-payload-${{ github.sha }}
+          path: build/payload/build/*.elf
+          if-no-files-found: error
+          retention-days: 14

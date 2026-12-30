@@ -10,3 +10,10 @@ logs/
 *.key
 *.pem
 __pycache__/
+
+# Staged console title/payload copies and their build output (see tools/console/)
+/build/
+/dist/
+/.offact-templates/
+# Private, account-bound activation input; never commit it (see CONSOLE.md).
+auth_dat.private.h

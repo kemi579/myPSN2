@@ -57,22 +57,35 @@ curl 'http://127.0.0.1:9443/mypsn/api/discovery?status=online&kind=game'
 ## 3. Проверки
 
 ```sh
-npm test             # 3 теста myPSN2 + 83 теста ядра Freedom
+npm test             # 12 тестов myPSN2 + 83 теста ядра Freedom
 npm run test:core    # только интеграционные тесты myPSN2
 npm run test:upstream# только тесты базы
 npm run check:vendor # сверка импортированных файлов с upstream-манифестом
 ```
 
-## 4. Для подключения PS5 (позже)
+## 4. Для подключения PS5
 
 Локальный HTTP достаточен только для разработки. Консоли нужен **валидный HTTPS/WSS** на своём
-домене, прокси (пример `vendor/freedom-network/deploy/examples/nginx-single.conf`) и
-собранные клиентские компоненты:
+домене и прокси (пример `vendor/freedom-network/deploy/examples/nginx-single.conf`).
 
-- `client-native/` — нативный тайтл входа (нужны свои ассеты и инструменты сборки);
-- `client-elf/` — единый ELF (в публичном снимке отсутствует шаблон активации);
-- `F_HOST` в `vendor/freedom-network/server/npshell.mjs` и константы в клиентах должны
-  указывать на один и тот же публичный hostname.
+В upstream нет одного `boot.bin`: для входа нужны два компонента:
 
-Подробный разбор и план — в [ARCHITECTURE.md](ARCHITECTURE.md), оригинальные руководства —
-в `vendor/freedom-network/docs/`.
+- native **Sign In** title → `eboot.bin` / `.ffpfsc`, создаёт аккаунт на вашем сервере;
+- resident **ELF** → импортирует сессию в системный профиль консоли.
+
+myPSN2 добавила генерацию своих ассетов и CI для обоих путей. Команды и настройки
+GitHub Actions — в [CONSOLE.md](CONSOLE.md). Кратко для native title:
+
+```sh
+export MYPSN2_HOST=psn.mypsn2.example.org
+export MYPSN2_TITLE_ID=PPSA12345  # свой title ID
+bash tools/console/stage-title.sh
+```
+
+Для payload нужен `zig`, `PS5_PAYLOAD_SDK` и ваш локальный `auth_dat.private.h`;
+публичный снимок upstream такого шаблона не содержит. `FREEDOM_HOST`, hostname в
+сборке клиентов и TLS-сертификат должны совпадать. Без payload и поддерживаемого
+homebrew-загрузчика один `eboot.bin` не гарантирует появление аккаунта в системе.
+
+Оригинальные руководства — в `vendor/freedom-network/docs/`, разбор архитектуры —
+в [ARCHITECTURE.md](ARCHITECTURE.md).
