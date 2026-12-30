@@ -37,6 +37,41 @@ mkdir -p "$stage/tooling/native/runtime"
 cp "$root/tools/console/native/app-symbols.map" "$stage/tooling/native/app-symbols.map"
 cp "$root/tools/console/native/runtime/api-surface.txt" "$stage/tooling/native/runtime/api-surface.txt"
 cp "$root/tools/console/native/runtime/imports.txt" "$stage/tooling/native/runtime/imports.txt"
+# The public zlib mirror has occasionally returned an incomplete response.
+# Keep the vendor snapshot untouched, but use madler's official GitHub release
+# archive in this disposable staging copy and verify every download attempt.
+python3 - "$stage/tools/setup-native-dependencies.sh" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+old_url = 'zlib_url="https://zlib.net/fossils/zlib-$zlib_version.tar.gz"'
+new_url = 'zlib_url="https://github.com/madler/zlib/releases/download/v$zlib_version/zlib-$zlib_version.tar.gz"'
+old_download = '''    if [[ ! -f $zlib_archive ]]; then
+        wget -q "$zlib_url" -O "$zlib_archive.download"
+        mv "$zlib_archive.download" "$zlib_archive"
+    fi'''
+new_download = '''    if [[ ! -f $zlib_archive ]]; then
+        for attempt in 1 2 3 4 5; do
+            rm -f -- "$zlib_archive.download"
+            if wget -q --timeout=60 --tries=1 "$zlib_url" -O "$zlib_archive.download" &&
+                printf '%s  %s\\n' "$zlib_hash" "$zlib_archive.download" |
+                    sha256sum --check --strict >/dev/null 2>&1; then
+                mv "$zlib_archive.download" "$zlib_archive"
+                break
+            fi
+            if [[ $attempt -eq 5 ]]; then
+                echo "failed to fetch verified zlib $zlib_version" >&2
+                exit 2
+            fi
+            sleep "$attempt"
+        done
+    fi'''
+if old_url not in text or old_download not in text:
+    raise SystemExit("native dependency script does not match the expected staging input")
+path.write_text(text.replace(old_url, new_url).replace(old_download, new_download), encoding="utf-8")
+PY
 # The copy carries upstream's own ignore rules; they are harmless here.
 rm -f "$stage/.gitignore"
 

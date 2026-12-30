@@ -26,5 +26,12 @@ d9a81aec01f077817c35f3225f8325126bd63fd077a57734454a1868f6b25052  runtime/api-su
 ef8f04e17c355495ee8120ef28b1648f7d4380eb5b9baeb7ab50034ffacfe8ea  runtime/imports.txt
 ```
 
+The staging script also redirects the upstream zlib download from `zlib.net` to
+madler's official GitHub release archive for zlib 1.3.2. The expected SHA-256
+remains `bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16`;
+each download attempt is checked before it is accepted. This changes only the
+ignored staging copy, not `vendor/`.
+
 License: GPL-3.0-or-later, like the corresponding boilerplate sources. See the
-upstream `LICENSE` and `NOTICE.md` for the component notices.
+upstream `LICENSE` and `NOTICE.md` for the component notices. zlib is distributed
+under its own zlib license.
