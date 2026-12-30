@@ -148,6 +148,13 @@ test("the title staging script requires a console hostname", () => {
   assert.match(run.stderr, /MYPSN2_HOST/);
 });
 
+test("the SDK builder refuses a mutable or abbreviated SDK pin", () => {
+  const run = spawnSync("bash", [path.join(ROOT, "tools", "console", "build-payload-sdk.sh")],
+    { encoding: "utf8", env: { ...process.env, PS5_SDK_COMMIT: "dfcd88c5" } });
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /40-digit commit/);
+});
+
 test("brand.py reports its usage without a root", () => {
   const run = spawnSync("python3", [BRAND, "--host", "psn.example.org"], { encoding: "utf8" });
   assert.notEqual(run.status, 0);

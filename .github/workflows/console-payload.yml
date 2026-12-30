@@ -1,5 +1,11 @@
 # myPSN2 resident payload (freedom_community ELF).
 #
+# The SDK is pinned to a source revision with a 14.40 CRT case. This does NOT
+# port the resident patch profile: upstream freedom_community.c and freedom.c
+# still refuse every firmware except 13.60. Do not deploy the resulting ELF as
+# a 14.40 account-activation payload without a separate reviewed port and a
+# hardware test.
+#
 # Manual only: the build needs a private, account-bound activation template that
 # upstream deliberately removed from the public snapshot. Store it as the
 # PS5_AUTH_DAT_PRIVATE_H repository secret (the whole C header, base64-encoded)
@@ -40,8 +46,8 @@ jobs:
       MYPSN2_HOST_IP: ${{ inputs.host_ip || vars.MYPSN2_HOST_IP || '192.0.2.100' }}
       MYPSN2_TITLE_ID: ${{ inputs.title_id || vars.MYPSN2_TITLE_ID || 'PPSA93939' }}
       ZIG_VERSION: "0.13.0"
-      PS5_SDK_URL: "https://github.com/ps5-payload-dev/sdk/releases/download/v0.42/ps5-payload-sdk.zip"
-      PS5_SDK_SHA256: "8cfbc7cd5811e719eb4f0c47eea668d3dc7b40bc8ab11c4a5031d40c23ec02da"
+      PS5_SDK_COMMIT: dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
+      LLVM_CONFIG: llvm-config-18
 
     steps:
       - name: Check out source
@@ -55,7 +61,8 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes make tar unzip wget xz-utils vim-common file git binutils
+          sudo apt-get install --yes \
+            clang-18 lld-18 llvm-18 make tar unzip wget xz-utils vim-common file git binutils
 
       - name: Install zig
         run: |
@@ -68,12 +75,13 @@ jobs:
           export PATH="$RUNNER_TEMP/zig:$PATH"
           zig version
 
-      - name: Install the PS5 payload SDK
+      - name: Build the pinned PS5 payload SDK with a 14.40 CRT case
         run: |
           set -euo pipefail
-          wget -q "$PS5_SDK_URL" -O ps5-payload-sdk.zip
-          printf '%s  %s\n' "$PS5_SDK_SHA256" ps5-payload-sdk.zip | sha256sum --check --strict
-          unzip -q -o ps5-payload-sdk.zip -d "$RUNNER_TEMP"
+          bash tools/console/build-payload-sdk.sh \
+            "$RUNNER_TEMP/ps5-payload-sdk" \
+            "$RUNNER_TEMP/ps5-payload-sdk-src" \
+            "$RUNNER_TEMP/ps5-payload-sdk-verify"
           test -x "$RUNNER_TEMP/ps5-payload-sdk/bin/prospero-lld"
           echo "PS5_PAYLOAD_SDK=$RUNNER_TEMP/ps5-payload-sdk" >> "$GITHUB_ENV"
 

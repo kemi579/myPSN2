@@ -1,0 +1,54 @@
+# Public 14.40 payload-SDK build and CRT inspection. This job deliberately does
+# not need the private activation template or any console credentials.
+name: Console SDK 14.40
+
+on:
+  push:
+    branches:
+      - main
+      - "arena/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build pinned SDK and verify the 14.40 CRT case
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PS5_SDK_COMMIT: dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
+      LLVM_CONFIG: llvm-config-18
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Install SDK build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            clang-18 lld-18 llvm-18 make git python3 binutils wget ca-certificates
+
+      - name: Build and inspect the pinned SDK
+        run: |
+          bash tools/console/build-payload-sdk.sh \
+            build/payload-sdk build/payload-sdk-src build/payload-sdk-verify
+
+      - name: Upload CRT inspection artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mypsn2-sdk-14.40-${{ github.sha }}
+          path: |
+            build/payload-sdk-verify/crt1.o
+            build/payload-sdk-verify/hello_world.elf
+            build/payload-sdk-verify/*.txt
+            build/payload-sdk-verify/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14

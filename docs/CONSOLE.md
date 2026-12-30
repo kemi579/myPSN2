@@ -13,14 +13,33 @@
 профиле нужен также payload и поддерживаемый homebrew-загрузчик/монтирование титла.
 Универсального installer в снимке upstream нет.
 
+## Целевая конфигурация PS5 14.40
+
+Целевой стек для исследования — **PS5 14.40 + ElNino + ShadowMount+**. Подробные
+публичные источники, офсеты по компонентам и ограничения приведены в
+[PS5-14.40.md](PS5-14.40.md). Кратко:
+
+- ElNino обеспечивает `elfldr`, но не регистрирует мой title.
+- ShadowMount+ имеет публичный profile `0x1440` для своих hooks **SceShellCore**;
+  его значения не являются офсетами myPSN2 `eboot.bin` или resident-патчей.
+- Overdrive — пример готового `PPSA99058` `.exfat`-образа, а не источник моих
+  title ID/офсетов.
+- Resident-код upstream по-прежнему имеет guard **13.60** и exact byte patches.
+  Поэтому сборка payload с SDK, содержащим `0x14400000`, **не делает resident
+  ELF совместимым с 14.40**. Для полного сценария нужны отдельный reviewed port,
+  приватный activation template и hardware-тест.
+
 ## GitHub Actions
 
-В репозитории уже есть три workflow:
+В репозитории есть четыре workflow:
 
 - `.github/workflows/backend.yml` — тесты сервера и проверка vendor-снимка;
 - `.github/workflows/console-title.yml` — генерация собственных ассетов,
   branding, компиляция `eboot.bin` и сборка `.ffpfsc`;
-- `.github/workflows/console-payload.yml` — ручная сборка resident ELF.
+- `.github/workflows/console-sdk.yml` — сборка pinned SDK и проверка CRT case
+  `0x14400000` в `crt1.o` и контрольном ELF; не требует private activation data;
+- `.github/workflows/console-payload.yml` — ручная сборка resident ELF с тем же
+  pinned SDK. Это не снимает ограничение upstream profile 13.60.
 
 ### Native title
 
@@ -57,6 +76,9 @@ SHA256SUMS
 
 Для установки нужен полный folder или образ, поддерживаемый твоим loader. Одного
 `eboot.bin` через USB недостаточно: PS5 не регистрирует и не монтирует титл автоматически.
+Для целевого стека 14.40 используйте ShadowMount+ с проверенным profile `0x1440`;
+Overdrive `.exfat` — только пример упаковки. Native title CI пока доказывает
+только сборку полного folder/`ffpfsc`, а не запуск Sign In на вашей консоли.
 
 ### Resident payload
 
@@ -71,6 +93,13 @@ Upstream удалил opaque activation template; myPSN2 не выдумывае
 активации. Без него workflow остановится с понятной ошибкой. Также нужны
 `MYPSN2_HOST`, необязательный `MYPSN2_HOST_IP` и согласованный
 `MYPSN2_TITLE_ID`.
+
+Workflow собирает SDK из commit
+`dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0` (включая `case 0x14400000`),
+а не скачивает SDK v0.42. Отдельный workflow `console-sdk.yml` публикует
+CRT inspection artifact без secrets. **Resident patch profile upstream всё ещё
+13.60:** не разворачивайте этот ELF на 14.40 как готовое решение до отдельного
+порта и теста. См. [PS5-14.40.md](PS5-14.40.md).
 
 ## Локальная сборка
 
@@ -91,12 +120,16 @@ bash tools/console/stage-title.sh
 который у вас есть правом распространять. Зависимость генератора фиксирована в
 `tools/console/requirements.txt` (`python3 -m pip install -r ...`).
 
-Payload:
+Payload (сначала соберите pinned SDK; каталоги вывода должны быть новыми или
+пустыми):
 
 ```sh
 export MYPSN2_HOST=psn.mypsn2.example.org
 export MYPSN2_HOST_IP=203.0.113.10
-export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
+export LLVM_CONFIG=llvm-config-18
+bash tools/console/build-payload-sdk.sh \
+  build/payload-sdk build/payload-sdk-src build/payload-sdk-verify
+export PS5_PAYLOAD_SDK="$PWD/build/payload-sdk"
 # zig должен быть в PATH; auth_dat.private.h — локальный приватный input
 export PS5_AUTH_DAT_PRIVATE_H="$PWD/auth_dat.private.h"
 bash tools/console/stage-payload.sh

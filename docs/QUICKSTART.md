@@ -74,7 +74,10 @@ npm run check:vendor # сверка импортированных файлов 
 - resident **ELF** → импортирует сессию в системный профиль консоли.
 
 myPSN2 добавила генерацию своих ассетов и CI для обоих путей. Команды и настройки
-GitHub Actions — в [CONSOLE.md](CONSOLE.md). Кратко для native title:
+GitHub Actions — в [CONSOLE.md](CONSOLE.md). Для целевого стека **PS5 14.40 +
+ElNino + ShadowMount+** читайте также [PS5-14.40.md](PS5-14.40.md): публичные
+офсеты kernel/ShellCore/WebKit различаются, а resident-патчи upstream всё ещё
+привязаны к 13.60. Кратко для native title:
 
 ```sh
 export MYPSN2_HOST=psn.mypsn2.example.org
