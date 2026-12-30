@@ -53,15 +53,35 @@ done
 if [[ -z ${LLVM_CONFIG:-} ]]; then
     for candidate in llvm-config-18 llvm-config; do
         if command -v "$candidate" >/dev/null 2>&1; then
-            export LLVM_CONFIG=$candidate
+            LLVM_CONFIG=$candidate
             break
         fi
     done
 fi
-[[ -n ${LLVM_CONFIG:-} ]] || {
+if [[ -z ${LLVM_CONFIG:-} ]]; then
     echo "build-payload-sdk: install LLVM 18 (llvm-config-18) or set LLVM_CONFIG" >&2
     exit 2
-}
+fi
+
+# prospero-llvm-config applies readlink -f to LLVM_CONFIG after make changes
+# directory. A bare command name would therefore become a nonexistent relative
+# path, so resolve and export an absolute executable path for the SDK wrappers.
+if [[ $LLVM_CONFIG == /* ]]; then
+    llvm_config_path=$LLVM_CONFIG
+else
+    llvm_config_path=$(command -v "$LLVM_CONFIG") || {
+        echo "build-payload-sdk: cannot resolve LLVM_CONFIG=$LLVM_CONFIG" >&2
+        exit 2
+    }
+    if [[ $llvm_config_path != /* ]]; then
+        llvm_config_path=$(cd -- "$(dirname -- "$llvm_config_path")" && pwd -P)/$(basename -- "$llvm_config_path")
+    fi
+fi
+if [[ ! -x $llvm_config_path ]]; then
+    echo "build-payload-sdk: LLVM_CONFIG is not executable: $llvm_config_path" >&2
+    exit 2
+fi
+export LLVM_CONFIG=$llvm_config_path
 llvm_bindir=$("$LLVM_CONFIG" --bindir)
 for tool in clang llvm-ar ld.lld llvm-objdump llvm-nm; do
     [[ -x $llvm_bindir/$tool ]] || {
