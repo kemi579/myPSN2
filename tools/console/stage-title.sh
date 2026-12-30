@@ -30,6 +30,13 @@ esac
 mkdir -p "$root/build"
 rm -rf -- "$stage"
 cp -a "$root/vendor/freedom-network/client-native" "$stage"
+# The public Freedom snapshot omitted three boilerplate build inputs. Restore
+# the exact matching GPL-3.0-or-later files from the pinned public source;
+# see tools/console/native/README.md. Keep vendor/ itself untouched.
+mkdir -p "$stage/tooling/native/runtime"
+cp "$root/tools/console/native/app-symbols.map" "$stage/tooling/native/app-symbols.map"
+cp "$root/tools/console/native/runtime/api-surface.txt" "$stage/tooling/native/runtime/api-surface.txt"
+cp "$root/tools/console/native/runtime/imports.txt" "$stage/tooling/native/runtime/imports.txt"
 # The copy carries upstream's own ignore rules; they are harmless here.
 rm -f "$stage/.gitignore"
 
