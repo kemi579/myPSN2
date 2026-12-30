@@ -41,6 +41,7 @@ jobs:
             build/payload-sdk build/payload-sdk-src build/payload-sdk-verify
 
       - name: Upload CRT inspection artifacts
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mypsn2-sdk-14.40-${{ github.sha }}
