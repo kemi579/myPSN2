@@ -1,0 +1,36 @@
+[Unit]
+Description=Freedom accounts, friends, parties and cloud saves
+After=network.target
+
+[Service]
+Type=simple
+User=freedom
+Group=freedom
+WorkingDirectory=/opt/freedom-v1/app
+ExecStart=/opt/freedom-v1/runtime/node_modules/node-linux-x64/bin/node server/server.mjs
+EnvironmentFile=/etc/freedom/service.env
+Environment=NODE_ENV=production
+Environment=FREEDOM_PORT=9444
+Environment=FREEDOM_TRUST_PROXY=1
+Environment=FREEDOM_DATA_DIR=/var/lib/freedom
+Environment=FREEDOM_LOG_DIR=/var/log/freedom
+StateDirectory=freedom
+StateDirectoryMode=0700
+LogsDirectory=freedom
+LogsDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=25
+
+[Install]
+WantedBy=multi-user.target

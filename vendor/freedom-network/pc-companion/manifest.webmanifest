@@ -1,0 +1,13 @@
+{
+  "name": "Freedom Companion",
+  "short_name": "Freedom",
+  "id": "/freedom/",
+  "start_url": "/freedom/",
+  "scope": "/freedom/",
+  "display": "standalone",
+  "theme_color": "#2754ef",
+  "background_color": "#f5f7fc",
+  "icons": [
+    { "src": "./mark.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

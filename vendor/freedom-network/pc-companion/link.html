@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Link your TV · Freedom</title>
+  <link rel="stylesheet" href="/freedom/app.css">
+  <link rel="icon" href="/freedom/mark.svg">
+  <script defer src="/freedom/link.js"></script>
+</head>
+<body>
+  <main class="auth">
+    <section class="art">
+      <div class="brand"><img alt="" src="/freedom/mark.svg">Freedom</div>
+      <div class="art-caption">One account across your devices</div>
+    </section>
+    <form id="credentials" class="stack" method="post">
+      <div>
+        <div class="eyebrow">Freedom for TV</div>
+        <h1 id="heading">Link your TV</h1>
+        <p>Check that the code matches your own TV. Linking gives that device access to your Freedom account.</p>
+      </div>
+      <label>Code on your TV
+        <input id="code" maxlength="12" required autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH">
+      </label>
+      <div id="login" class="stack" hidden>
+        <label>Freedom online ID<input id="name" autocapitalize="none" spellcheck="false" minlength="3" autocomplete="username" maxlength="24"></label>
+        <label>Password<input id="password" type="password" autocomplete="current-password" maxlength="128"></label>
+        <label hidden id="invite-field">Invitation code
+          <input id="invite" maxlength="128" autocapitalize="none" autocomplete="off" spellcheck="false">
+        </label>
+        <p class="hint" id="rules" hidden>Use 3 to 16 letters, digits, underscores or hyphens for your ID. Choose a password with at least 10 characters and save it. Freedom can’t reset forgotten passwords.</p>
+      </div>
+      <p id="error" class="error" role="alert"></p>
+      <button id="approve" class="primary" type="submit" disabled>Checking sign-in…</button>
+      <button type="button" id="mode" class="link" hidden>Create a Freedom account</button>
+      <button type="button" id="switch" class="link" hidden>Use a different account</button>
+      <a class="link switch" href="/freedom/">Cancel</a>
+    </form>
+    <section id="loading" role="status" hidden>
+      <h1>Link approved</h1>
+      <p>Return to your TV and wait for it to finish linking. You can close this page.</p>
+    </section>
+  </main>
+</body>
+</html>

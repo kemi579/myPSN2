@@ -1,0 +1,31 @@
+[Unit]
+Description=Freedom experimental backend (single process)
+After=network.target
+
+[Service]
+Type=simple
+User=freedom
+Group=freedom
+WorkingDirectory=/opt/freedom-source/server
+ExecStart=/usr/bin/node server.mjs
+EnvironmentFile=/etc/freedom/service.env
+StateDirectory=freedom
+StateDirectoryMode=0700
+LogsDirectory=freedom
+LogsDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=25
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
