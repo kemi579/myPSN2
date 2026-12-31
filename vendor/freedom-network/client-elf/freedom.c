@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <sys/file.h>
 #include "freedom_local_user.h"
+#include "freedom_fw.h" /* myPSN2: shared firmware gate (MYPSN2-PATCHES.md) */
 #ifndef FREEDOM_VOICE_PRESENCE
 #define FREEDOM_VOICE_PRESENCE 0
 #endif
@@ -1609,11 +1610,17 @@ static bool load_account_cfg(FreedomIdentity *identity, const char *cfg_path) {
 
 int main(void) {
     /* The resident patch offsets are validated for 13.60 only.  Refuse every
-     * other firmware before touching configuration, processes, or memory. */
-    if (((kernel_get_fw_version() >> 16) & 0xffffU) != 0x1360U) {
-        ps5_notify("Freedom: unsupported firmware - 13.60 required");
+     * other firmware before touching configuration, processes, or memory.
+     * myPSN2: the gate is shared via freedom_fw.h; an experimental 14.40
+     * build additionally starts there but skips the patch classes that have
+     * not been re-measured on 14.40 hardware yet (see PORT-14.40.md). */
+    const uint32_t freedom_fw = (kernel_get_fw_version() >> 16) & 0xffffU;
+    if (!freedom_fw_supported(freedom_fw)) {
+        ps5_notify(FREEDOM_FW_REQUIRED_TEXT);
         return 1;
     }
+    const int fw_classes_verified = freedom_fw_patch_classes_verified(freedom_fw);
+    (void)fw_classes_verified; /* still referenced in probe-only builds below */
 #if FREEDOM_TLS_PROBE_ONLY
     mkdir("/data/freedom", 0777);
     FILE *probe_log = fopen("/data/freedom/tls_probe.log", "a");
@@ -1715,7 +1722,12 @@ int main(void) {
         }
         if (i == 1) {
 #if FREEDOM_HERMES_URL_PATCH
-            total_patches += patch_hermes_profile_hosts(log, pid, HERMES_PROFILE_FAST);
+            if (fw_classes_verified) {
+                total_patches += patch_hermes_profile_hosts(log, pid, HERMES_PROFILE_FAST);
+            } else {
+                fprintf(log, "  [FW] Hermes profile-host patch skipped on 0x%x: heap layout not re-measured\n",
+                        freedom_fw);
+            }
 #endif
             int tls = probe_shellui_libressl3(log, pid);
             if (tls > 0) total_patches += tls;
@@ -1730,7 +1742,13 @@ int main(void) {
     {
         pid_t ppid = find_pid_by_name("ScePartyDaemon");
         if (ppid > 0) {
-            int fixed = patch_party_error_returns(log, ppid);
+            int fixed = 0;
+            if (fw_classes_verified) {
+                fixed = patch_party_error_returns(log, ppid);
+            } else {
+                fprintf(log, "  [FW] party error-return patch skipped on 0x%x: pattern not re-verified\n",
+                        freedom_fw);
+            }
             fprintf(log, "  [FIX] %d party error-returns patched\n", fixed);
             total_patches += fixed;
         }
@@ -1794,7 +1812,7 @@ int main(void) {
         pid_t ppid = find_pid_by_name("ScePartyDaemon");
         if (ppid > 0) {
             swept += sweep_process(log, ppid, true); /* heap writes on */
-            int fixed = patch_party_error_returns(log, ppid);
+            int fixed = fw_classes_verified ? patch_party_error_returns(log, ppid) : 0;
             if (fixed > 0) {
                 fprintf(log, "[LOOP] %d party error-returns patched\n", fixed);
                 fflush(log);

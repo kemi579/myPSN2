@@ -16,6 +16,7 @@
 
 #include "auth_dat.h"
 #include "freedom_local_user.h"
+#include "freedom_fw.h" /* myPSN2: shared firmware gate (MYPSN2-PATCHES.md) */
 
 /* ---------------- notifications ---------------- */
 #ifndef FREEDOM_NOTIFICATION_DEFINED
@@ -141,8 +142,8 @@ static int replace_file(const char *path, const void *value, size_t length) {
 }
 
 int main(void) {
-    if (((kernel_get_fw_version() >> 16) & 0xffffU) != 0x1360U) {
-        notify("Freedom: unsupported firmware - 13.60 required");
+    if (!freedom_fw_supported((kernel_get_fw_version() >> 16) & 0xffffU)) {
+        notify(FREEDOM_FW_REQUIRED_TEXT);
         return 1;
     }
     g_log = fopen("/data/freedom/signin.log", "w");

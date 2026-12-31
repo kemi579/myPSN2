@@ -1,0 +1,147 @@
+# Порт связки Freedom на прошивку 14.40
+
+Цель: та же схема, что у upstream (GronedWaffel/freedom-network), но на PS5
+**14.40** вместо 13.60 — свой сервер + титул Freedom Sign In + резидент-ELF,
+который патчит родную оболочку так, что экраны Друзья/Профиль/Пати работают от
+своего сервера и выглядят как настоящий PSN. Экран Sony при этом не копируется
+и не перерисовывается: переиспользуется родной ShellUI, подменяются только
+хостнеймы, ответы `libSceNpManager` (signed-in, accountId, onlineId, токены)
+и проверка TLS.
+
+Параллельный трек «своё меню в Switch User» описан в
+[SWITCH-USER.md](SWITCH-USER.md). Он переиспользует тот же резидент и handoff,
+поэтому порт резидента нужен в обоих путях.
+
+## Что уже работает без изменений под любую прошивку
+
+Серверная часть от прошивки консоли не зависит: аккаунты, сессии, инвайты,
+`/freedom/api/console/register|login` с выдачей npToken, нативный совместимый
+слой (`/np/*`, `/api/*` в форматах Sony) и handoff через `account.cfg` уже
+есть в этом репозитории. Титул Sign In собирается нашим CI
+(`tools/console/stage-title.sh` генерирует свои ассеты).
+
+Единственный блокирующий кусок upstream-сборки — приватный
+`auth_dat.private.h` (шаблон офлайн-активации): в публичном снимке его нет,
+и unified ELF без него не собирается ни под одну прошивку. Это прежний
+блокер, он не связан с портом на 14.40.
+
+## Что прибито к 13.60 в резиденте
+
+Аудит `tools/switch-user/fw1440_audit.py` классифицирует все патч-функции
+резидента по способу поиска цели (актуальный вывод прогона — в конце этого
+раздела):
+
+| Класс | Функции | Что нужно перемерить на 14.40 |
+|---|---|---|
+| `symbolic_dlsym` | `patch_np_signed_in` и примитивы `patch_arg2_*`, `patch_arg3_u32`, `patch_ret0`, `patch_token_str` | Наличие экспортов `libSceNpManager` (`sceNpGetState`, `sceNpManagerInt*`, токен-геттеры) и их сигнатур в дампе 14.40. Если совпадают — класс переносится без правок кода. |
+| `exact_string` | `patch_module_string`, hostname-sweep (`sweep_process`/`sweep_vma`/`sweep_patch_at` и классификаторы) | Строки-шаблоны `ps5.%s.playstation.net`, `asm.%s.community.playstation.net`, суффиксы `*.sonyentertainmentnetwork.com` в дампах модулей. |
+| `exact_bytes` | `patch_ssl_bypass`, `patch_module_bytes`, `patch_ssl_all`, `patch_party_error_returns`, push2-патчи (в community-сборке выключены) | Байт-паттерны TLS pin-check и ожидаемые пролоки верификаторов в `libSceSsl`/`libSceHttp`; immediates `0x80553719`/`0x80553721` в `ScePartyDaemon`. Не нашлось — перемеряем по дизасму своего дампа, а не угадываем. |
+| `offset_layout` | `patch_hermes_profile_hosts` | Хардкод `kve_offset == 0x1018000` у VMA `hermes_gc_heap` и форма Hermes-объектов профиля. До перемерки на 14.40 этот класс выключен. |
+
+## Что сделано в порт-каркасе (этот коммит)
+
+1. **Общий прошивочный гейт** — новый `client-elf/freedom_fw.h` (патч вендора,
+   см. `vendor/freedom-network/MYPSN2-PATCHES.md`). Четыре точки входа
+   community-сборки (`freedom.c`, `freedom_community.c`, `freedom-signin.c`,
+   `freedom_setup.c`) больше не содержат частных копий `!= 0x1360`.
+   По умолчанию (`FREEDOM_ALLOW_FW_1440=0`) поведение — байт-в-байт upstream:
+   только 13.60.
+2. **Экспериментальная сборка 14.40**: `FREEDOM_ALLOW_FW_1440=1` в
+   `build_community.sh` добавляет `-DFREEDOM_ALLOW_FW_1440=1`, артефакт
+   получает суффикс `_fw1440` и не путается с проверенным 13.60-кандидатом.
+3. **Fail-closed классы на 14.40**: в 14.40-кандидате резидент пропускает
+   (с записью в лог) Hermes-патч и party error-return workaround — то, что
+   не перемерено. Остальные классы самопроверяются в рантайме (символ нашёлся
+   по имени / строка совпала байт-в-байт / пролок совпал с ожидаемым) и при
+   несовпадении ничего не пишут.
+4. **Аудит-тул** `tools/switch-user/fw1440_audit.py` + тесты: печатает
+   гарды, классификацию патч-функций, сайты оффсета `0x1018000` и число
+   байт-паттернов. Новая неклассифицированная патч-функция валит тест, пока
+   её не разберут.
+
+Честно о границах: ELF в песочнице не собирается (нет PS5 Payload SDK) и на
+железе не запускался. «14.40-кандидат» — это каркас под перемерку, а не
+заявка, что связка на 14.40 работает.
+
+## Порядок перемерки на железе
+
+Нужна своя консоль 14.40 с ps5debug-NG (TCP 744), экран Add User открыт.
+Все съёмки — read-only инструментами из `tools/switch-user/`:
+
+```sh
+# 1. Карты процессов + скан Sony-хостов + дампы модулей своей консоли
+python3 tools/switch-user/rnps_preflight.py <PS5_HOST> --firmware 14.40 \
+    --scan-hosts --out rnps140-report.json
+python3 tools/switch-user/rnps_preflight.py <PS5_HOST> --firmware 14.40 \
+    --dump-module libSceNpManager.sprx --dump-process SceShellCore \
+    --dump-dir ./dumps/np-1440
+python3 tools/switch-user/rnps_preflight.py <PS5_HOST> --firmware 14.40 \
+    --dump-module libSceSsl.sprx --dump-process SceShellUI \
+    --dump-dir ./dumps/ssl-1440
+python3 tools/switch-user/fw1440_audit.py   # повторный аудит исходников после правок
+```
+
+Дальше по классам, в этом порядке:
+
+1. **Symbolic**: в дампе `libSceNpManager.sprx` 14.40 проверить экспорты и
+   сигнатуры из `patch_np_signed_in`. Совпали — ничего не трогаем.
+2. **Exact string**: поиском по дампам модулей подтвердить строки-шаблоны и
+   суффиксы хостов (`--scan-hosts` уже даёт смещения в живых процессах).
+3. **Exact bytes (TLS)**: найти паттерны pin-check и пролоки верификаторов в
+   дампах `libSceSsl`/`libSceHttp` 14.40. Диагностический режим
+   (`patch_ssl_bypass(..., diag=1)`) уже печатает, что нашёл/не нашёл.
+4. **Party error-returns**: проверить immediates в дампе `ScePartyDaemon`;
+   если паттерны живы — снять гейт для этого класса на 14.40.
+5. **Hermes offset**: из карт процесса SceShellUI (preflight-отчёт) найти
+   новый `kve_offset` у `hermes_gc_heap`; обновить константу и снять гейт
+   только после совпадения формата Hermes-объектов в дампе хипа.
+
+Сборка кандидата (на машине с SDK; по-прежнему нужен локальный
+`auth_dat.private.h`):
+
+```sh
+cd vendor/freedom-network
+FREEDOM_ALLOW_FW_1440=1 PS5_PAYLOAD_SDK=<sdk> bash client-elf/build_community.sh
+# результат: build/freedom_community_candidate_fw1440.elf
+```
+
+Первый запуск на консоли — только с открытым логом
+(`/data/freedom/freedom.log`): счётчики патчей по классам должны быть
+ненулевыми там, где паттерны подтверждены дампами, и в логе не должно быть
+пропусков сверх осознанно отложенных. Критерий готовности этапа: на 14.40
+титул логинит аккаунт → ELF импортирует → после ребута Друзья/профиль/
+presence показывают данные своего сервера, чёрного экрана нет.
+
+## Риски и откат
+
+- 13.60-сборка не затронута поведенчески: без флага гейт тот же. Откат
+  14.40-кандидата — просто не инжектить файл `*_fw1440.elf`.
+- До сверки с дампами никаких записей в живую ShellUI по офсетам 13.60:
+  именно это давало чёрный экран на 14.40 раньше.
+- Кандидат не собирает push2-патчи (выключены ещё upstream после краша
+  консоли 2026-12-17) и не трогает Switch User-бандл (это этапы 1–4 в
+  SWITCH-USER.md).
+
+## Актуальный вывод аудита
+
+```text
+$ python3 tools/switch-user/fw1440_audit.py
+Firmware 13.60 dependency audit (read-only, host-side)
+ELF sources scanned: 108 in vendor/freedom-network/client-elf
+0x1360 literals: 21 total, 4 in community-build files (freedom.c, freedom_community.c, freedom-signin.c, freedom_setup.c, freedom_fw.h)
+  freedom_fw.h: 4
+  … (остальные — диагностические пробы, не входят в community-сборку)
+Patch functions found: 23
+  [exact_bytes] (6): patch_module_bytes, patch_party_error_returns, patch_shellcore_push2_eligibility, patch_shellcore_push2_url, patch_ssl_all, patch_ssl_bypass
+  [exact_string] (6): patch_module_string, sweep_host_char, sweep_patch_at, sweep_process, sweep_rest_char, sweep_vma
+  [offset_layout] (1): patch_hermes_profile_hosts
+  [primitive] (2): patch_bytes, patch_str
+  [symbolic_dlsym] (8): patch_arg2_oid20, patch_arg2_u32, patch_arg2_u64, patch_arg2_u8, patch_arg3_u32, patch_np_signed_in, patch_ret0, patch_token_str
+Hermes heap offset 0x1018000 sites: 4
+  freedom.c:825
+  freedom.c:998
+  freedom.c:1009
+  freedom.c:1011
+Byte-pattern arrays to re-verify: 33
+mutations: 0
+```

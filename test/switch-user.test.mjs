@@ -13,6 +13,7 @@ import path from "node:path";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const PREFLIGHT = path.join(ROOT, "tools", "switch-user", "rnps_preflight.py");
 const BUNDLE_CHECK = path.join(ROOT, "tools", "switch-user", "bundle_check.py");
+const FW_AUDIT = path.join(ROOT, "tools", "switch-user", "fw1440_audit.py");
 
 const MAGIC = 0xffaabbcc;
 const SUCCESS = 0x80000000;
@@ -306,4 +307,35 @@ test("bundle gate reports a missing file as an IO error, not a pass", () => {
     { encoding: "utf8" });
   assert.equal(run.status, 2);
   assert.match(run.stderr, /no such file/);
+});
+
+test("fw1440 audit classifies the resident patch helpers on the vendored sources", () => {
+  const run = spawnSync("python3", [FW_AUDIT, "--json"], { encoding: "utf8", cwd: ROOT });
+  assert.equal(run.status, 0, run.stderr);
+  const report = JSON.parse(run.stdout);
+  assert.equal(report.mutations, 0);
+  assert.ok(report.filesScanned > 50, `scanned only ${report.filesScanned} files`);
+  // Every patch helper in the vendored tree must be classified; a new
+  // unreviewed helper has to fail this test until someone classifies it.
+  assert.deepEqual(report.unclassifiedPatchFunctions, []);
+  const byClass = report.patchFunctionsByClass;
+  assert.ok(byClass.symbolic_dlsym.includes("patch_np_signed_in"));
+  assert.ok(byClass.exact_bytes.includes("patch_ssl_bypass"));
+  assert.ok(byClass.offset_layout.includes("patch_hermes_profile_hosts"));
+  assert.ok(byClass.offset_layout.length === 1);
+  // The community build goes through the shared freedom_fw.h gate now: its
+  // 0x1360 literals live there, the four entry files carry none.
+  for (const name of ["freedom.c", "freedom_community.c", "freedom-signin.c", "freedom_setup.c"]) {
+    assert.equal(report.guards.perFile[name] ?? 0, 0, `${name} should use the shared gate`);
+  }
+  assert.ok(report.guards.perFile["freedom_fw.h"] >= 1);
+  assert.equal(report.guards.inCommunityBuild, report.guards.perFile["freedom_fw.h"]);
+  assert.ok(report.hermesHeapOffsetSites.length >= 1);
+});
+
+test("fw1440 audit reports a missing elf dir as an IO error", () => {
+  const run = spawnSync("python3", [FW_AUDIT, "--elf-dir", path.join(tmpdir(), "definitely-missing-elf-dir")],
+    { encoding: "utf8" });
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /not found/);
 });

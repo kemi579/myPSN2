@@ -82,8 +82,10 @@ static int import_native_account(int32_t local_user, const char *user_dir,
 }
 
 int main(void) {
-    if (((kernel_get_fw_version() >> 16) & 0xffffU) != 0x1360U) {
-        ps5_notify("Freedom: unsupported firmware - 13.60 required");
+    /* myPSN2: shared firmware gate from freedom_fw.h (included via freedom.c
+     * above); default build remains 13.60-only, see build_community.sh. */
+    if (!freedom_fw_supported((kernel_get_fw_version() >> 16) & 0xffffU)) {
+        ps5_notify(FREEDOM_FW_REQUIRED_TEXT);
         return 1;
     }
     FILE *entry_log = fopen("/data/freedom/community.log", "a");

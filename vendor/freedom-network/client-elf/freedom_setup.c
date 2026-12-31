@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include "push_relay_http.h"
 #include "freedom_local_user.h"
+#include "freedom_fw.h" /* myPSN2: shared firmware gate (MYPSN2-PATCHES.md) */
 
 #ifndef FREEDOM_NOTIFICATION_DEFINED
 #define FREEDOM_NOTIFICATION_DEFINED
@@ -75,8 +76,8 @@ static int save_secret(const char *path, const char *value, size_t size) {
 }
 
 int main(void) {
-    if (((kernel_get_fw_version() >> 16) & 0xffffU) != 0x1360U) {
-        notify("Freedom: unsupported firmware - 13.60 required");
+    if (!freedom_fw_supported((kernel_get_fw_version() >> 16) & 0xffffU)) {
+        notify(FREEDOM_FW_REQUIRED_TEXT);
         return 1;
     }
     mkdir("/data/freedom", 0700);
