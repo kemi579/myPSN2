@@ -195,6 +195,15 @@ FREEDOM_ALLOW_FW_1440=1 PS5_PAYLOAD_SDK=<sdk> bash client-elf/build_community.sh
 # результат: build/freedom_community_candidate_fw1440.elf
 ```
 
+Тот же кандидат собирается GitHub Actions (`.github/workflows/build-fw1440.yml`,
+ручной запуск или пуш по путям client-elf): пинованный SDK собирается из
+исходников тем же `tools/console/build-payload-sdk.sh`, zig 0.13.0,
+`FREEDOM_ALLOW_FW_1440=1`. Если в репозитории задан секрет
+`PS5_AUTH_DAT_PRIVATE_H` (base64 заголовка с настоящим `auth_dat[]`) —
+артефакт `…-real-…` настоящий. Без секрета workflow подкладывает
+**dummy-заглушку** только для проверки компиляции — артефакт помечен
+`compilecheck` и на консоль его ставить нельзя.
+
 Первый запуск на консоли — только с открытым логом
 (`/data/freedom/freedom.log`): счётчики патчей по классам должны быть
 ненулевыми там, где паттерны подтверждены дампами, и в логе не должно быть

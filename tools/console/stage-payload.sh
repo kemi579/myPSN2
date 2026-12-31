@@ -56,6 +56,7 @@ python3 "$root/tools/console/brand.py" --root "$component" \
 PS5_PAYLOAD_SDK="$sdk" \
 FREEDOM_VOICE_PRESENCE=${FREEDOM_VOICE_PRESENCE:-0} \
 FREEDOM_PARTY_AUDIO=${FREEDOM_PARTY_AUDIO:-0} \
+FREEDOM_ALLOW_FW_1440=${FREEDOM_ALLOW_FW_1440:-0} \
     bash "$component/build_community.sh"
 
 echo
