@@ -230,6 +230,21 @@ test("--scan-hex finds byte patterns in executable mappings, read-only", async (
   }
 });
 
+test("--scan-process limits --scan-hex to one process", async () => {
+  const fake = await startFakePs5Debug();
+  try {
+    const run = await runAsync("python3", [PREFLIGHT, "127.0.0.1", "--port", String(fake.port), "--scan-hex", "19375580,21375580", "--scan-process", "SceShellCore"]);
+    assert.equal(run.code, 0, run.stderr);
+    const report = JSON.parse(run.stdout);
+    assert.equal(report.byteScan.totalHits, 2);
+    assert.equal(report.byteScan.processes.length, 1);
+    assert.equal(report.byteScan.processes[0].pid, CORE_PID);
+    for (const op of fake.opcodes) assert.ok(READ_ONLY.has(op), `non-read-only opcode 0x${op.toString(16)} sent`);
+  } finally {
+    await fake.close();
+  }
+});
+
 test("preflight with a bad-magic bundle exits 3 and still mutates nothing", async () => {
   const fake = await startFakePs5Debug();
   const { dir, file } = syntheticBundle(false);

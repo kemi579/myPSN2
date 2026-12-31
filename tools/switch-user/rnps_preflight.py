@@ -28,6 +28,9 @@ module offsets. Nothing is rewritten.
 count) in the same target processes for exact byte patterns -- e.g. the
 party-daemon error immediates 19375580/21375580, which live in ScePartyDaemon's
 main image rather than in a library module. Read-only, same budget/read caps.
+--scan-process NAME limits any scan to that one process (recommended for
+ScePartyDaemon: ~15 MiB and fast; scanning SceShellUI wholesale can stall
+ps5debug-NG, which then times out or resets the connection).
 
 --dump-module NAME --dump-dir DIR additionally dumps that module's readable
 mappings from --dump-process to host-side files (console stays read-only;
@@ -409,8 +412,14 @@ def dump_module(client: ReadOnlyPs5Debug, processes, process_name: str, pid_over
     return manifest
 
 
+def scan_targets(processes, only_name=None):
+    if only_name:
+        return [(name, pid) for name, pid in processes if name == only_name][:6]
+    return [(name, pid) for name, pid in processes if name in SCAN_TARGET_PROCESSES][:6]
+
+
 def survey(host, port, firmware, bundle_path, scan_hosts=False, scan_budget=DEFAULT_SCAN_BUDGET,
-           scan_hex=(), dump_module_name=None, dump_process="SceShellUI", dump_pid=None, dump_dir=None,
+           scan_hex=(), scan_process=None, dump_module_name=None, dump_process="SceShellUI", dump_pid=None, dump_dir=None,
            dump_max_segment=DEFAULT_DUMP_MAX_SEGMENT, dump_max_total=DEFAULT_DUMP_MAX_TOTAL) -> dict:
     findings = []
     bundle_report, bundle_exit = None, 0
@@ -446,8 +455,11 @@ def survey(host, port, firmware, bundle_path, scan_hosts=False, scan_budget=DEFA
             elif lib.get("codeMappingsFound") == 1 and not lib.get("guards1360AllMatch"):
                 findings.append(f"pid {pid}: 13.60 guard bytes do not all match -- expected on {firmware}; 13.60 patch points must NOT be reused, measure 14.40 offsets from dumps")
 
+        if scan_process and not any(name == scan_process for name, _pid in processes):
+            findings.append(f"--scan-process {scan_process}: no such process; scans will be empty")
+
         if scan_hosts:
-            targets = [(name, pid) for name, pid in processes if name in SCAN_TARGET_PROCESSES][:6]
+            targets = scan_targets(processes, scan_process)
             budget = scan_budget
             entries = []
             total_hits = 0
@@ -474,7 +486,7 @@ def survey(host, port, firmware, bundle_path, scan_hosts=False, scan_budget=DEFA
             for hx in scan_hex:
                 label = hx.strip().lower()
                 specs.append((label, bytes.fromhex(label)))
-            targets = [(name, pid) for name, pid in processes if name in SCAN_TARGET_PROCESSES][:6]
+            targets = scan_targets(processes, scan_process)
             budget = scan_budget
             entries = []
             total_hex_hits = 0
@@ -542,6 +554,8 @@ def main(argv=None) -> int:
                         help="read-only scan of executable mappings for exact byte patterns, "
                              "hex, comma-separated or repeated (e.g. --scan-hex 19375580,21375580); "
                              "uses its own --scan-max-bytes budget")
+    parser.add_argument("--scan-process", help="limit --scan-hosts/--scan-hex to this one process name "
+                        "(e.g. ScePartyDaemon; recommended -- wholesale scans can stall ps5debug-NG)")
     parser.add_argument("--dump-module", help="read-only dump of this exact module name (e.g. libSceRnpsBundle.sprx) to --dump-dir on this host")
     parser.add_argument("--dump-process", default="SceShellUI", help="process to dump the module from (default %(default)s)")
     parser.add_argument("--dump-pid", type=int, help="exact pid when several processes share the name")
@@ -563,7 +577,7 @@ def main(argv=None) -> int:
     try:
         report, exit_code = survey(args.host, args.port, args.firmware, args.bundle,
                                    scan_hosts=args.scan_hosts, scan_budget=args.scan_max_bytes,
-                                   scan_hex=scan_hex,
+                                   scan_hex=scan_hex, scan_process=args.scan_process,
                                    dump_module_name=args.dump_module, dump_process=args.dump_process,
                                    dump_pid=args.dump_pid, dump_dir=args.dump_dir,
                                    dump_max_segment=args.dump_max_segment, dump_max_total=args.dump_max_bytes)
