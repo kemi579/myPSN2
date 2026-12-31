@@ -55,6 +55,36 @@ enum {
     HEADER_MAX_BYTES = 8192
 };
 
+/* myPSN2: runtime origin + timeouts so the title can discover a LAN server
+ * and talk plain HTTP to it; defaults preserve the baked-HTTPS behavior. */
+static char g_origin[96] = FREEDOM_PUSH_HTTP_ORIGIN;
+static uint32_t g_resolve_us = 5000000;
+static uint32_t g_connect_us = 5000000;
+static uint32_t g_send_us = 5000000;
+static uint32_t g_recv_us = 35000000;
+
+static int valid_origin_text(const char *value, size_t length) {
+    if (length < 10 || length >= sizeof(g_origin)) return 0;
+    if (strncmp(value, "http://", 7) != 0 && strncmp(value, "https://", 8) != 0) return 0;
+    for (size_t i = 0; i < length; ++i) {
+        const char c = value[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '.' || c == '-' || c == ':' ||
+              c == '/' || c == '_')) return 0;
+    }
+    return 1;
+}
+
+int freedom_http_set_origin(const char *origin) {
+    if (!origin || !valid_origin_text(origin, strlen(origin))) return -1;
+    memcpy(g_origin, origin, strlen(origin) + 1);
+    return 0;
+}
+
+const char *freedom_http_origin(void) {
+    return g_origin;
+}
+
 static void clear_secret(void *data, size_t size) {
     volatile unsigned char *bytes = (volatile unsigned char *)data;
     while (size--) *bytes++ = 0;
@@ -65,7 +95,7 @@ static void skip_space(const char **cursor) {
 }
 
 static int parse_account_cfg(FreedomPushHttp *client, const char *path) {
-    char line[128];
+    char line[192];
     FILE *cfg = fopen(path, "r");
     if (!cfg) return -1;
     if (!fgets(line, sizeof(line), cfg)) { fclose(cfg); return -1; }
@@ -98,8 +128,18 @@ static int parse_account_cfg(FreedomPushHttp *client, const char *path) {
     }
     if (p == token_start || (*p != '\0' && *p != '\r' && *p != '\n' &&
                               *p != ' ' && *p != '\t')) return -1;
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
-    if (*p) return -1;
+    while (*p == ' ' || *p == '\t') ++p;
+    if (*p && *p != '\r' && *p != '\n') {
+        /* Optional 4th field (myPSN2): full server origin, e.g.
+         * http://192.168.0.50:9443, written by the title after discovery. */
+        const char *origin_start = p;
+        while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') ++p;
+        if (!valid_origin_text(origin_start, (size_t)(p - origin_start))) return -1;
+        memcpy(client->server_origin, origin_start, (size_t)(p - origin_start));
+        client->server_origin[p - origin_start] = '\0';
+        while (*p == ' ' || *p == '\t') ++p;
+    }
+    if (*p && *p != '\r' && *p != '\n') return -1;
 
     client->account_id = (uint64_t)account;
     memcpy(client->online_id, id_start, id_len);
@@ -124,10 +164,10 @@ static int verify_callback(int ssl_context, uint32_t verify_error,
 
 static int set_timeouts(int id) {
     int rc;
-    if ((rc = sceHttpSetResolveTimeOut(id, CONNECT_TIMEOUT_US)) != 0) return rc;
-    if ((rc = sceHttpSetConnectTimeOut(id, CONNECT_TIMEOUT_US)) != 0) return rc;
-    if ((rc = sceHttpSetSendTimeOut(id, SEND_TIMEOUT_US)) != 0) return rc;
-    if ((rc = sceHttpSetRecvTimeOut(id, RECV_TIMEOUT_US)) != 0) return rc;
+    if ((rc = sceHttpSetResolveTimeOut(id, g_resolve_us)) != 0) return rc;
+    if ((rc = sceHttpSetConnectTimeOut(id, g_connect_us)) != 0) return rc;
+    if ((rc = sceHttpSetSendTimeOut(id, g_send_us)) != 0) return rc;
+    if ((rc = sceHttpSetRecvTimeOut(id, g_recv_us)) != 0) return rc;
     return 0;
 }
 
@@ -218,8 +258,8 @@ static int request(FreedomPushHttp *client, const char *path,
                        memchr(post_body, '\0', post_size) != NULL)) ||
         (!post_body && post_size != 0)) return -1;
     if (body && capacity) body[0] = '\0';
-    char url[sizeof(FREEDOM_PUSH_HTTP_ORIGIN) + 384];
-    if (snprintf(url, sizeof(url), "%s%s", FREEDOM_PUSH_HTTP_ORIGIN,
+    char url[512];
+    if (snprintf(url, sizeof(url), "%s%s", g_origin,
                  path) >= (int)sizeof(url)) return -1;
 
     int conn = -1, req = -1, ok = -1;
@@ -332,4 +372,40 @@ int freedom_setup_http_post_json(FreedomPushHttp *client, const char *path,
     if (!post_body || client->token[0]) return -1;
     return request(client, path, body, capacity, 0,
                    post_body, post_size, result);
+}
+
+int freedom_http_discover(FreedomPushHttp *client, char *origin_out, size_t capacity) {
+    /* myPSN2 LAN auto-discovery: probe 192.168.0.2-254 on the server's
+     * default port with short timeouts; the first host answering the
+     * /mypsn2/discover probe with our token becomes the origin. Uses only
+     * the sceHttp calls this module already imports. */
+    if (!client || client->template_id < 0 || !origin_out || !capacity) return -1;
+    char saved_origin[sizeof(g_origin)];
+    memcpy(saved_origin, g_origin, sizeof(g_origin));
+    const uint32_t saved_resolve = g_resolve_us, saved_connect = g_connect_us;
+    const uint32_t saved_send = g_send_us, saved_recv = g_recv_us;
+    char body[256];
+    int found = -1;
+    g_resolve_us = 1000000;
+    g_connect_us = 250000;
+    g_send_us = 1000000;
+    g_recv_us = 1000000;
+    for (int host = 2; host <= 254; ++host) {
+        char candidate[40];
+        snprintf(candidate, sizeof(candidate), "http://192.168.0.%d:9443", host);
+        if (freedom_http_set_origin(candidate) != 0) continue;
+        body[0] = '\0';
+        if (request(client, "/mypsn2/discover", body, sizeof(body), 0, "{}", 2, NULL) == 0 &&
+            strstr(body, "\"mypsn2\"") != NULL) {
+            snprintf(origin_out, capacity, "%s", candidate);
+            found = 0;
+            break;
+        }
+    }
+    if (found != 0) memcpy(g_origin, saved_origin, sizeof(g_origin));
+    g_resolve_us = saved_resolve;
+    g_connect_us = saved_connect;
+    g_send_us = saved_send;
+    g_recv_us = saved_recv;
+    return found;
 }

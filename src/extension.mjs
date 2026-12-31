@@ -33,6 +33,14 @@ export function createMyPsnExtension({ config, orgs }) {
       return true;
     }
 
+    /* LAN auto-discovery probe used by the Sign In title: it sweeps
+     * 192.168.0.x:9443 and POSTs here so the console finds this PC without
+     * any typed IP address. The literal token is what the title checks. */
+    if (pathname === "/mypsn2/discover") {
+      if (method !== "GET" && method !== "POST") throw new HttpError(405, "Method not allowed.");
+      return send(res, 200, { ok: true, service: "mypsn2", v: 1 });
+    }
+
     if (pathname === "/freedom/health" || pathname === "/mypsn/health") {
       const accounts = core.db.prepare("SELECT COUNT(*) AS c FROM users").get().c;
       const online = core.db.prepare("SELECT COUNT(*) AS c FROM users WHERE onlineStatus!='offline'").get().c;

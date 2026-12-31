@@ -39,6 +39,25 @@ AIO-Activator (Epinorr/ps5-account-activator v2.3.0, прошивки 14.00–14
 титул логинится на сервере → AIO-Activator на том же foreground-юзере →
 unified ELF (preactivation) → ребут → тот же ELF резидентом.
 
+Runtime-host (добавлено 2026-12-31 по требованию «без IP моего ПК»):
+адрес сервера больше не зашивается в билд. Титул placeholder-сборки
+(`server.example.invalid`) перед логином перебирает `192.168.0.2–254:9443`
+пробами `POST /mypsn2/discover` (только уже импортированные sceHttp,
+connect-timeout 250 мс), первый ответивший с токеном `mypsn2` становится
+origin титула и пишется 4-м полем в `account.cfg`
+(`ACCOUNT_ID ONLINE_ID TOKEN ORIGIN`). Резидент читает это поле и ставит
+`freedom_host_name`/`freedom_host_origin` до свипера и патчей: для
+`http://IP:9443` свипер переписывает и схему (`https://`→`http://`), и
+порт; модульные template-патчи берут runtime-строки fail-closed по
+длине; Hermes при runtime-origin скипается. Трёхполевые записи и
+доменные (VPS) сборки без discovery работают как раньше. Сервер на ПК:
+`start-server.bat` (Windows, one-click) или `npm start`; discovery
+эндпоинт живёт в собственном слое (`src/extension.mjs`). Оговорки:
+LAN-режим — plain HTTP по домашней сети (пароль/токен не шифруются);
+подсеть discovery — только `192.168.0.0/24` (консоль оператора
+`192.168.0.143`); смена IP ПК покрывается повторным discovery при
+ошибке соединения.
+
 ## Что прибито к 13.60 в резиденте
 
 Аудит `tools/switch-user/fw1440_audit.py` классифицирует все патч-функции

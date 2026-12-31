@@ -47,7 +47,7 @@ static int import_native_account(int32_t local_user, const char *user_dir,
     snprintf(account_name, sizeof(account_name), "freedom/users/%x/account.cfg", (unsigned)local_user);
     snprintf(session_name, sizeof(session_name), "freedom/users/%x/session.cfg", (unsigned)local_user);
     snprintf(session_path, sizeof(session_path), "%s/session.cfg", user_dir);
-    char account[128] = {0}, session[64] = {0}, parsed[128] = {0};
+    char account[192] = {0}, session[64] = {0}, parsed[192] = {0};
     int account_length = read_native_file(base, account_name, account, sizeof(account));
     if (account_length < 0 && errno == ENOENT) {
         close(base);

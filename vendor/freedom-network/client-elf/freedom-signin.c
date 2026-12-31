@@ -179,9 +179,10 @@ int main(void) {
         if (f) {
             unsigned long long tmp_id = 0;
             char tmp_oid[20] = {0};
-            char tmp_token[20] = {0}, extra = 0;
-            if (fscanf(f, "%llu %16s %15s %c", &tmp_id, tmp_oid,
-                       tmp_token, &extra) == 3 && tmp_id > 0 && tmp_oid[0] &&
+            char tmp_token[20] = {0}, host_token[96] = {0};
+            const int fields = fscanf(f, "%llu %16s %15s %95s", &tmp_id, tmp_oid,
+                                      tmp_token, host_token);
+            if ((fields == 3 || fields == 4) && tmp_id > 0 && tmp_oid[0] &&
                 strlen(tmp_token) == 15) {
                 acct64 = (uint64_t)tmp_id;
                 strncpy(oid, tmp_oid, 16);

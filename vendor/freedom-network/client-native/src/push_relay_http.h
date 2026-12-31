@@ -13,6 +13,7 @@ typedef struct {
     uint64_t account_id;
     char online_id[17];
     char token[16];
+    char server_origin[96]; /* myPSN2: optional account.cfg field 4 */
     int net_pool;
     int ssl_ctx;
     int http_ctx;
@@ -56,5 +57,14 @@ int freedom_push_http_post_json(FreedomPushHttp *client, const char *path,
                                 FreedomPushHttpResult *result);
 
 void freedom_push_http_close(FreedomPushHttp *client);
+
+/* Runtime server origin (myPSN2): defaults to FREEDOM_PUSH_HTTP_ORIGIN.
+ * The title replaces it with a discovered LAN origin before first login;
+ * returns -1 without changing anything for malformed origins. */
+int freedom_http_set_origin(const char *origin);
+const char *freedom_http_origin(void);
+/* Probe 192.168.0.2-254:9443 for a myPSN2 server; on success the origin is
+ * set to the found host and copied to origin_out. Returns -1 if none. */
+int freedom_http_discover(FreedomPushHttp *client, char *origin_out, size_t capacity);
 
 #endif

@@ -164,7 +164,9 @@ int freedom_native_auth_submit(uint32_t local_user_id, int register_account, con
 
     char post[512] = {0}, response[4096] = {0};
     char token[64] = {0}, np_token[32] = {0};
-    char account_id[24] = {0}, returned_id[25] = {0}, native_cfg[128] = {0};
+    char account_id[24] = {0}, returned_id[25] = {0}, native_cfg[192] = {0};
+    char chosen_origin[96] = {0};
+    int used_saved_origin = 0;
     size_t used = 0;
     int success = -1;
     FreedomPushHttp client;
@@ -188,8 +190,30 @@ int freedom_native_auth_submit(uint32_t local_user_id, int register_account, con
     opened = 1;
     const char *path = register_account ? "/freedom/api/console/register" :
                                           "/freedom/api/console/login";
-    if (freedom_setup_http_post_json(&client, path, post, used,
-                                     response, sizeof(response), &result) != 0) {
+    /* myPSN2 server selection, in order: the origin saved in account.cfg
+     * (previous discovery), LAN auto-discovery for placeholder builds, or
+     * the baked HTTPS origin of a branded deployment. */
+    if (freedom_native_saved_server(local_user_id, chosen_origin,
+                                    sizeof(chosen_origin)) == 0 &&
+        freedom_http_set_origin(chosen_origin) == 0) {
+        used_saved_origin = 1;
+    } else if (strcmp(FREEDOM_PUSH_HTTP_ORIGIN, "https://server.example.invalid") == 0) {
+        if (freedom_http_discover(&client, chosen_origin, sizeof(chosen_origin)) != 0) {
+            say(message, message_capacity, "SERVER NOT FOUND ON LAN");
+            goto done;
+        }
+    } else {
+        snprintf(chosen_origin, sizeof(chosen_origin), "%s", FREEDOM_PUSH_HTTP_ORIGIN);
+    }
+    int posted = freedom_setup_http_post_json(&client, path, post, used,
+                                              response, sizeof(response), &result);
+    if (posted != 0 && result.http_status == 0 && used_saved_origin &&
+        freedom_http_discover(&client, chosen_origin, sizeof(chosen_origin)) == 0) {
+        /* Saved LAN address went stale (DHCP); rediscover and retry once. */
+        posted = freedom_setup_http_post_json(&client, path, post, used,
+                                              response, sizeof(response), &result);
+    }
+    if (posted != 0) {
         switch (result.http_status) {
         case 400: say(message, message_capacity, "CHECK ID AND PASSWORD"); break;
         case 401: say(message, message_capacity, "INCORRECT ID OR PASSWORD"); break;
@@ -215,8 +239,10 @@ int freedom_native_auth_submit(uint32_t local_user_id, int register_account, con
     snprintf(user_dir, sizeof(user_dir), "/download0/freedom/users/%x", local_user_id);
     snprintf(session_path, sizeof(session_path), "%s/session.cfg", user_dir);
     snprintf(account_path, sizeof(account_path), "%s/account.cfg", user_dir);
-    const int native_length = snprintf(native_cfg, sizeof(native_cfg), "%s %s %s\n",
-                                       account_id, returned_id, np_token);
+    /* myPSN2: field 4 persists the server origin for the resident payload;
+     * older three-field records remain valid everywhere. */
+    const int native_length = snprintf(native_cfg, sizeof(native_cfg), "%s %s %s %s\n",
+                                       account_id, returned_id, np_token, chosen_origin);
     if (native_length <= 0 || native_length >= (int)sizeof(native_cfg)) {
         say(message, message_capacity, "INVALID ACCOUNT RECORD");
         goto done;
@@ -253,17 +279,39 @@ int freedom_native_saved_identity(uint32_t local_user_id, char *online_id, size_
              "/download0/freedom/users/%x/account.cfg", local_user_id);
     FILE *file = fopen(account_path, "r");
     if (!file) return -1;
-    char line[128] = {0}, account_id[24] = {0};
-    char found_id[25] = {0}, token[32] = {0}, extra = 0;
+    char line[192] = {0}, account_id[24] = {0};
+    char found_id[25] = {0}, token[32] = {0}, server[96] = {0};
     const int read_ok = fgets(line, sizeof(line), file) != NULL &&
         fgetc(file) == EOF;
     fclose(file);
-    const int valid = read_ok &&
-        sscanf(line, "%23s %24s %31s %c", account_id, found_id, token, &extra) == 3 &&
+    const int fields = read_ok
+        ? sscanf(line, "%23s %24s %31s %95s", account_id, found_id, token, server)
+        : 0;
+    const int valid = (fields == 3 || fields == 4) &&
         valid_account_id(account_id) && valid_online_id(found_id, 16) &&
         valid_token(token, 15);
     if (valid) snprintf(online_id, capacity, "%s", found_id);
     wipe(line, sizeof(line));
     wipe(token, sizeof(token));
+    return valid ? 0 : -1;
+}
+
+int freedom_native_saved_server(uint32_t local_user_id, char *origin, size_t capacity) {
+    if (!origin || capacity < 96) return -1;
+    origin[0] = 0;
+    char account_path[112];
+    snprintf(account_path, sizeof(account_path),
+             "/download0/freedom/users/%x/account.cfg", local_user_id);
+    FILE *file = fopen(account_path, "r");
+    if (!file) return -1;
+    char line[192] = {0}, account_id[24] = {0}, found_id[25] = {0}, token[32] = {0};
+    const int read_ok = fgets(line, sizeof(line), file) != NULL && fgetc(file) == EOF;
+    fclose(file);
+    const int valid = read_ok &&
+        sscanf(line, "%23s %24s %31s %95s", account_id, found_id, token, origin) == 4 &&
+        (strncmp(origin, "http://", 7) == 0 || strncmp(origin, "https://", 8) == 0);
+    wipe(line, sizeof(line));
+    wipe(token, sizeof(token));
+    if (!valid) origin[0] = 0;
     return valid ? 0 : -1;
 }

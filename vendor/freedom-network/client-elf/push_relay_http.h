@@ -4,8 +4,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* One owner thread per context. The request path is confined to this origin. */
-#define FREEDOM_PUSH_HTTP_ORIGIN "https://server.example.invalid"
+/* One owner thread per context. The request path is confined to this origin.
+ * myPSN2: runtime buffer set by resident main() from account.cfg field 4;
+ * baked default is the brand host. */
+extern char freedom_host_origin[96];
+#define FREEDOM_PUSH_HTTP_ORIGIN freedom_host_origin
 #define FREEDOM_PUSH_HTTP_MAX_BODY 65536u
 #define FREEDOM_PUSH_HTTP_MAX_POST 512u
 
@@ -13,6 +16,7 @@ typedef struct {
     uint64_t account_id;
     char online_id[17];
     char token[16];
+    char server_origin[96]; /* myPSN2: optional account.cfg field 4 */
     int net_pool;
     int ssl_ctx;
     int http_ctx;
@@ -28,7 +32,8 @@ typedef struct {
     size_t body_size;
 } FreedomPushHttpResult;
 
-/* Requires the three-field account.cfg. Missing or legacy tokens fail closed. */
+/* Requires the three-field account.cfg (optional 4th origin field tolerated).
+ * Missing or legacy tokens fail closed. */
 int freedom_push_http_open(FreedomPushHttp *client, const char *account_cfg);
 
 /* Resident thread variant: the main entry point has already validated its

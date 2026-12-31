@@ -51,6 +51,11 @@ test("health, redirects and UI assets", async () => {
     assert.equal(js.status, 200);
     assert.match(js.data, /mypsn\/api\/network/);
 
+    const discover = await call(base, "/mypsn2/discover", { method: "POST", body: {} });
+    assert.equal(discover.status, 200);
+    assert.equal(discover.data.ok, true);
+    assert.equal(discover.data.service, "mypsn2");
+
     for (const route of ["/freedom/health", "/mypsn/health"]) {
       const health = await call(base, route);
       assert.equal(health.status, 200);

@@ -64,8 +64,20 @@ static void skip_space(const char **cursor) {
     while (**cursor == ' ' || **cursor == '\t') ++*cursor;
 }
 
+static int valid_origin_text(const char *value, size_t length) {
+    if (length < 10 || length >= 96) return 0;
+    if (strncmp(value, "http://", 7) != 0 && strncmp(value, "https://", 8) != 0) return 0;
+    for (size_t i = 0; i < length; ++i) {
+        const char c = value[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '.' || c == '-' || c == ':' ||
+              c == '/' || c == '_')) return 0;
+    }
+    return 1;
+}
+
 static int parse_account_cfg(FreedomPushHttp *client, const char *path) {
-    char line[128];
+    char line[192];
     FILE *cfg = fopen(path, "r");
     if (!cfg) return -1;
     if (!fgets(line, sizeof(line), cfg)) { fclose(cfg); return -1; }
@@ -98,8 +110,17 @@ static int parse_account_cfg(FreedomPushHttp *client, const char *path) {
     }
     if (p == token_start || (*p != '\0' && *p != '\r' && *p != '\n' &&
                               *p != ' ' && *p != '\t')) return -1;
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
-    if (*p) return -1;
+    while (*p == ' ' || *p == '\t') ++p;
+    if (*p && *p != '\r' && *p != '\n') {
+        /* Optional 4th field (myPSN2): full server origin. */
+        const char *origin_start = p;
+        while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') ++p;
+        if (!valid_origin_text(origin_start, (size_t)(p - origin_start))) return -1;
+        memcpy(client->server_origin, origin_start, (size_t)(p - origin_start));
+        client->server_origin[p - origin_start] = '\0';
+        while (*p == ' ' || *p == '\t') ++p;
+    }
+    if (*p && *p != '\r' && *p != '\n') return -1;
 
     client->account_id = (uint64_t)account;
     memcpy(client->online_id, id_start, id_len);
@@ -248,7 +269,7 @@ static int request(FreedomPushHttp *client, const char *path,
                        memchr(post_body, '\0', post_size) != NULL)) ||
         (!post_body && post_size != 0)) return -1;
     if (body && capacity) body[0] = '\0';
-    char url[sizeof(FREEDOM_PUSH_HTTP_ORIGIN) + 384];
+    char url[512];
     if (snprintf(url, sizeof(url), "%s%s", FREEDOM_PUSH_HTTP_ORIGIN,
                  path) >= (int)sizeof(url)) return -1;
 

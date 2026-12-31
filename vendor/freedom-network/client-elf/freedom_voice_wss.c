@@ -37,7 +37,7 @@ extern int sceSslLoadCert(int, int, SceSslData **, SceSslData *, SceSslData *);
 extern int sceSslSetVerifyCallback(int,
     int (*)(int, uint32_t, void *const[], int, void *), void *);
 
-static const char host[] = "server.example.invalid";
+extern char freedom_host_name[64]; /* myPSN2: runtime host set by resident main */
 static const char endpoint[] = "192.0.2.100";
 
 static int verify_callback(int context, uint32_t error, void *const certs[],
@@ -313,7 +313,7 @@ int freedom_voice_wss_open(FreedomVoiceWss *ws, const char token[16]) {
     SceSslData *roots[] = { &x1, &x2 };
     if (sceSslLoadCert(ws->ssl, 2, roots, NULL, NULL) != 0) goto fail;
     ws->open_stage = 8;
-    ws->connection = sceSslCreateConnection(ws->ssl, ws->socket, host);
+    ws->connection = sceSslCreateConnection(ws->ssl, ws->socket, freedom_host_name);
     if (ws->connection < 0 ||
         sceSslEnableVerifyOption(ws->connection, 0x01 | 0x04 | 0x08 | 0x10 | 0x20) != 0 ||
         sceSslSetVerifyCallback(ws->connection, verify_callback, &ws->verify_errors) != 0 ||
@@ -328,7 +328,7 @@ int freedom_voice_wss_open(FreedomVoiceWss *ws, const char token[16]) {
     int n = snprintf(request, sizeof(request),
         "GET /freedom/voice/party HTTP/1.1\r\n"
         "Host: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-        "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n", host, key);
+        "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n", freedom_host_name, key);
     ws->open_stage = 10;
     if (n <= 0 || n >= (int)sizeof(request) || write_all(ws, request, (size_t)n) != 0) goto fail;
     char response[2048] = {0};

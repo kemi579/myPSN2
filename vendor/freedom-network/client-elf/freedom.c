@@ -436,12 +436,20 @@ static int patch_arg3_u32(FILE *log, pid_t pid, uint32_t h, const char *sym, uin
 
 /* ---- v0.4: generic Sony-hostname sweeper ----
  * Rewrites every *.playstation.com / *.playstation.net /
- * *.sonyentertainmentnetwork.com hostname found in readable memory to
- * server.example.invalid (shorter, so it fits in place).  Handles bare
+ * *.sonyentertainmentnetwork.com hostname found in readable memory to the
+ * configured server host (shorter, so it fits in place).  Handles bare
  * NUL-terminated hostnames and "https://host/..." URL strings.  Skips
  * strings containing '%' (format templates patched specifically elsewhere).
- */
-static const char SWEEP_HOST[] = "server.example.invalid";
+ *
+ * myPSN2 runtime server identity: these buffers start as the baked brand
+ * defaults (brand.py rewrites the literals in the staged copy) and are
+ * overridden by resident main() from account.cfg field 4 when the Sign In
+ * title discovered a LAN server. See MYPSN2-PATCHES.md. */
+char freedom_host_name[64] = "server.example.invalid";
+char freedom_host_origin[96] = "https://server.example.invalid";
+static char freedom_host_part[96] = "server.example.invalid";
+static int freedom_host_http = 0;
+static int freedom_host_overridden = 0;
 static const char *SWEEP_TLDS[] = {
     ".playstation.com",
     ".playstation.net",
@@ -465,7 +473,6 @@ static bool sweep_patch_at(FILE *log, pid_t pid, uint64_t vma_start, uint8_t *se
                            size_t host_start, size_t host_end, int restore_prot, int *patched,
                            bool writable_heap) {
     size_t host_len = host_end - host_start;
-    if (host_len < sizeof(SWEEP_HOST) - 1) return true; /* new host would not fit */
     if (seg[host_start] == '.') return true; /* a bare domain suffix is not a hostname */
 
     /* prefix: "https://" or "http://" immediately before host? */
@@ -495,11 +502,28 @@ static bool sweep_patch_at(FILE *log, pid_t pid, uint64_t vma_start, uint8_t *se
     orig[region_len] = 0;
     if (memchr(orig, '%', region_len)) { free(orig); return true; }
 
+    /* myPSN2: with a plain-HTTP LAN origin the scheme is rewritten as well
+     * and the hostpart carries the port; the replacement must fit the
+     * original region or this string is left alone (fail closed). */
+    const char *repl_prefix = (const char *)seg + host_start - prefix_len;
+    size_t repl_prefix_len = prefix_len;
+    const char *repl_host = freedom_host_name;
+    size_t repl_host_len = strlen(repl_host);
+    if (prefix_len > 0 && freedom_host_http) {
+        repl_prefix = "http://";
+        repl_prefix_len = 7;
+        repl_host = freedom_host_part;
+        repl_host_len = strlen(repl_host);
+    }
+    if (!repl_host_len || repl_prefix_len + repl_host_len > prefix_len + host_len) {
+        free(orig);
+        return true;
+    }
     uint8_t *repl = (uint8_t *)malloc(prefix_len + host_len + (rest_end - rest_start) + 2);
     if (!repl) { free(orig); return false; }
     size_t p = 0;
-    memcpy(repl + p, seg + host_start - prefix_len, prefix_len); p += prefix_len;
-    memcpy(repl + p, SWEEP_HOST, sizeof(SWEEP_HOST) - 1);        p += sizeof(SWEEP_HOST) - 1;
+    memcpy(repl + p, repl_prefix, repl_prefix_len); p += repl_prefix_len;
+    memcpy(repl + p, repl_host, repl_host_len);     p += repl_host_len;
     memcpy(repl + p, seg + rest_start, rest_end - rest_start);   p += rest_end - rest_start;
     size_t total = prefix_len + host_len + (rest_end - rest_start) + 1; /* incl. orig NUL */
     if (total > region_len + 1) total = region_len + 1;
@@ -1580,19 +1604,64 @@ typedef struct {
     uint64_t account_id;
     char online_id[20];
     char native_token[16];
+    char server_origin[96];
 } FreedomIdentity;
 
-/* account.cfg: ACCOUNT_ID ONLINE_ID 15-char base64url token. */
+/* account.cfg: ACCOUNT_ID ONLINE_ID TOKEN [ORIGIN]. The optional 4th field
+ * (myPSN2) is the full server origin the title used, e.g.
+ * http://192.168.0.50:9443 after LAN discovery; three-field records keep
+ * using the baked brand host. */
+static bool valid_server_origin(const char *value) {
+    const size_t length = strlen(value);
+    if (length < 10 || length >= 96) return false;
+    if (strncmp(value, "http://", 7) != 0 && strncmp(value, "https://", 8) != 0) return false;
+    for (size_t i = 0; i < length; ++i) {
+        const char c = value[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '.' || c == '-' || c == ':' ||
+              c == '/' || c == '_')) return false;
+    }
+    return true;
+}
+
+/* Override the baked server identity from a validated account.cfg origin.
+ * Derives the bare hostname (module-string patches, TLS SNI) and the
+ * host[:port] part (plain-HTTP URL rewrites by the hostname sweep). */
+static void freedom_apply_server_origin(const char *origin) {
+    const char *p = strstr(origin, "://") + 3;
+    size_t origin_len = strlen(origin);
+    while (origin_len > 0 && origin[origin_len - 1] == '/') origin_len--;
+    if (origin_len >= sizeof(freedom_host_origin)) origin_len = sizeof(freedom_host_origin) - 1;
+    memcpy(freedom_host_origin, origin, origin_len);
+    freedom_host_origin[origin_len] = '\0';
+    freedom_host_http = strncmp(origin, "http://", 7) == 0;
+    size_t part_len = strcspn(p, "/");
+    if (part_len >= sizeof(freedom_host_part)) part_len = sizeof(freedom_host_part) - 1;
+    memcpy(freedom_host_part, p, part_len);
+    freedom_host_part[part_len] = '\0';
+    size_t name_len = strcspn(freedom_host_part, ":");
+    if (name_len >= sizeof(freedom_host_name)) name_len = sizeof(freedom_host_name) - 1;
+    memcpy(freedom_host_name, freedom_host_part, name_len);
+    freedom_host_name[name_len] = '\0';
+    freedom_host_overridden = 1;
+}
+
 static bool parse_account_cfg(FreedomIdentity *identity, char *line) {
     identity->account_id = 0;
     identity->online_id[0] = '\0';
     identity->native_token[0] = '\0';
+    identity->server_origin[0] = '\0';
 
     char *id_text = strtok(line, " \t\r\n");
     char *oid = strtok(NULL, " \t\r\n");
     char *token = strtok(NULL, " \t\r\n");
     char *extra = strtok(NULL, " \t\r\n");
-    if (!id_text || !oid || !token || extra || !oid[0] || strlen(oid) > 16) return false;
+    if (!id_text || !oid || !token || !oid[0] || strlen(oid) > 16) return false;
+    if (extra) {
+        if (!valid_server_origin(extra)) return false;
+        if (strtok(NULL, " \t\r\n")) return false;
+        strcpy(identity->server_origin, extra);
+    }
     for (const char *p = id_text; *p; p++)
         if (*p < '0' || *p > '9') return false;
     errno = 0;
@@ -1620,7 +1689,7 @@ static bool load_account_cfg(FreedomIdentity *identity, const char *cfg_path) {
         return false;
     }
     if (!cfg) return false;
-    char line[128];
+    char line[192];
     if (!fgets(line, sizeof(line), cfg)) { fclose(cfg); return false; }
     int trailing = fgetc(cfg);
     bool extra_data = trailing != EOF || ferror(cfg);
@@ -1666,12 +1735,14 @@ int main(void) {
     if (!load_account_cfg(&identity, account_path)) {
         FILE *error_log = fopen("/data/freedom/freedom.log", "a");
         if (error_log) {
-            fprintf(error_log, "[IDENTITY] missing or invalid account.cfg; expected ACCOUNT_ID ONLINE_ID 15-char-token\n");
+            fprintf(error_log, "[IDENTITY] missing or invalid account.cfg; expected ACCOUNT_ID ONLINE_ID 15-char-token [ORIGIN]\n");
             fclose(error_log);
         }
         ps5_notify("Freedom: open Freedom Sign In on this PS5 user first");
         return 1;
     }
+    if (identity.server_origin[0])
+        freedom_apply_server_origin(identity.server_origin);
     /* Only one resident sweep may run. Keep this fd open for the process
      * lifetime; the kernel releases the advisory lock on exit. */
     mkdir("/data/freedom", 0777);
@@ -1687,6 +1758,9 @@ int main(void) {
     uint64_t account_id = identity.account_id;
     const char *online_id = identity.online_id;
 
+    if (freedom_host_overridden)
+        fprintf(log, "[HOST] runtime server origin %s host=%s\n",
+                freedom_host_origin, freedom_host_name);
     fprintf(log, "Freedom Network Client " FREEDOM_CLIENT_VERSION " (LibreSSL3 %s)\nAccount: %llu (%s); NP token: %s\n",
             FREEDOM_TLS_MODE_NAME,
             (unsigned long long)account_id, online_id,
@@ -1694,6 +1768,8 @@ int main(void) {
     fflush(log);
     setvbuf(log, NULL, _IONBF, 0);
 
+    char npwebapi_after[128];
+    snprintf(npwebapi_after, sizeof(npwebapi_after), "%s/%%s/%%s", freedom_host_origin);
     static const char *procs[] = { "SceShellCore", "SceShellUI", "ScePartyDaemon" };
 #if FREEDOM_PUSH2_URL_PATCH
     pid_t push2_url_pid = -1;
@@ -1731,11 +1807,11 @@ int main(void) {
         total_patches += patch_module_string(log, pid,
                             "libSceNpWebApi2.sprx", "sceNpWebApi2CreateRequest",
                             "https://ps5.%s.playstation.net/api/%s",
-                            "https://server.example.invalid/%s/%s");
+                            npwebapi_after);
         total_patches += patch_module_string(log, pid,
                             "libSceNpManager.sprx", "sceNpGetState",
                             "asm.%s.community.playstation.net",
-                            "server.example.invalid");
+                            freedom_host_name);
         total_patches += patch_np_signed_in(log, pid, account_id, online_id,
                                            identity.native_token);
         {
@@ -1745,8 +1821,10 @@ int main(void) {
         }
         if (i == 1) {
 #if FREEDOM_HERMES_URL_PATCH
-            if (fw_classes_verified) {
+            if (fw_classes_verified && !freedom_host_overridden) {
                 total_patches += patch_hermes_profile_hosts(log, pid, HERMES_PROFILE_FAST);
+            } else if (fw_classes_verified) {
+                fprintf(log, "  [HOST] Hermes profile-host patch skipped: runtime server host override (baked slot length preserved)\n");
             } else {
                 fprintf(log, "  [FW] Hermes profile-host patch skipped on 0x%x: heap layout not re-measured\n",
                         freedom_fw);

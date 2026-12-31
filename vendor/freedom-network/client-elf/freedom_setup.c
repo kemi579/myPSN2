@@ -120,7 +120,7 @@ int main(void) {
     wipe(response, sizeof(response));
     char message[256];
     snprintf(message, sizeof(message),
-             "Freedom: on your phone open server.example.invalid/link and enter %s", code);
+             "Freedom: on your phone open %s/link and enter %s", freedom_host_name, code);
     notify(message);
 
     char post[128];

@@ -41,7 +41,7 @@ extern int sceSslLoadCert(int, int, SceSslData **, SceSslData *, SceSslData *);
 extern int sceSslSetVerifyCallback(int,
     int (*)(int, uint32_t, void *const[], int, void *), void *);
 
-static const char host[] = "server.example.invalid";
+extern char freedom_host_name[64]; /* myPSN2: runtime host set by resident main */
 static const char address[] = "192.0.2.100";
 typedef struct {
     int pool, socket, ssl, conn;
@@ -92,7 +92,7 @@ static int tls_open(SaveTls *tls) {
     SceSslData x2 = {isrg_root_x2, sizeof(isrg_root_x2)};
     SceSslData *roots[] = {&x1, &x2};
     if ((tls->error = sceSslLoadCert(tls->ssl, 2, roots, NULL, NULL)) != 0) goto fail;
-    tls->conn = sceSslCreateConnection(tls->ssl, tls->socket, host);
+    tls->conn = sceSslCreateConnection(tls->ssl, tls->socket, freedom_host_name);
     if (tls->conn < 0) { tls->error = tls->conn; goto fail; }
     if ((tls->error = sceSslEnableVerifyOption(tls->conn,
             0x01 | 0x04 | 0x08 | 0x10 | 0x20)) != 0 ||
@@ -165,7 +165,7 @@ static int send_headers(SaveTls *tls, const char *method, const char token[16],
         "Host: %s\r\nAuthorization: Bearer %s\r\n"
         "Accept: application/json\r\nAccept-Encoding: identity\r\n"
         "Connection: close\r\n%s%s",
-        method, title, name, host, token,
+        method, title, name, freedom_host_name, token,
         strcmp(method, "PUT") == 0 ?
         "Content-Type: application/octet-stream\r\nIf-None-Match: *\r\n" : "",
         strcmp(method, "PUT") == 0 ? "" : "\r\n");
