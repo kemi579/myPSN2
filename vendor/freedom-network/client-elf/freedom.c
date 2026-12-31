@@ -1335,7 +1335,7 @@ static int patch_module_bytes(FILE *log, pid_t pid, const char *mod_name, const 
     return patched;
 }
 
-static int patch_ssl_bypass(FILE *log, pid_t pid, int diag) {
+static int patch_ssl_bypass(FILE *log, pid_t pid, int diag, uint32_t fw) {
     static const uint8_t pin_r14[5] = { 0x41, 0x80, 0x4E, 0x4D, 0x21 };
     static const uint8_t pin_r15[5] = { 0x41, 0x80, 0x4F, 0x4D, 0x21 };
     static const uint8_t nops5[5]   = { 0x90, 0x90, 0x90, 0x90, 0x90 };
@@ -1361,10 +1361,31 @@ static int patch_ssl_bypass(FILE *log, pid_t pid, int diag) {
     }
     static const char *http_names[] = { "libSceHttp.sprx", "libSceHttp2.sprx" };
     static const char *http_syms[]  = { "sceHttpInit", "sceHttpCreateTemplate" };
-    for (int m = 0; m < 2; m++)
-        for (int s = 0; s < 2; s++)
-            n += patch_module_bytes(log, pid, http_names[m], http_syms[s],
-                                    http_pat, 8, http_repl, 8, "enable-option-arg", diag);
+    if (fw == 0x1440U) {
+        /* myPSN2 (MYPSN2-PATCHES.md): 14.40 re-encoded the enable-option
+         * argument load; the 13.60 pattern above is absent from both
+         * modules. Sites re-measured from the operator's own 14.40 dumps
+         * (each unique in its module, disable(0x3DFF)->enable sequence
+         * verified by disassembly): libSceHttp mov esi,[r14+0x150] at
+         * module+0xfb1c; libSceHttp2 mov esi,[r13+0x60] at module+0x6243.
+         * patch_module_bytes still fails closed unless an anchor symbol
+         * resolves and the exact bytes match inside that module. */
+        static const uint8_t http1_pat[7]  = { 0x41, 0x8B, 0xB6, 0x50, 0x01, 0x00, 0x00 };
+        static const uint8_t http1_repl[7] = { 0x31, 0xF6, 0x90, 0x90, 0x90, 0x90, 0x90 };
+        static const uint8_t http2_pat[4]  = { 0x41, 0x8B, 0x75, 0x60 };
+        static const uint8_t http2_repl[4] = { 0x31, 0xF6, 0x90, 0x90 };
+        for (int s = 0; s < 2; s++) {
+            n += patch_module_bytes(log, pid, "libSceHttp.sprx", http_syms[s],
+                                    http1_pat, 7, http1_repl, 7, "enable-option-arg-1440", diag);
+            n += patch_module_bytes(log, pid, "libSceHttp2.sprx", http_syms[s],
+                                    http2_pat, 4, http2_repl, 4, "enable-option-arg-1440", diag);
+        }
+    } else {
+        for (int m = 0; m < 2; m++)
+            for (int s = 0; s < 2; s++)
+                n += patch_module_bytes(log, pid, http_names[m], http_syms[s],
+                                        http_pat, 8, http_repl, 8, "enable-option-arg", diag);
+    }
     /* one-time diagnostics */
     for (int m = 0; diag && m < 2; m++) {
         uint32_t h = 0;
@@ -1485,7 +1506,7 @@ static int probe_shellui_libressl3(FILE *log, pid_t pid) {
  * rejected our self-signed cert and the applets died with "try again"
  * before sending any HTTP request.  Idempotent + safe: only text patches
  * inside libSceSsl/libSceHttp, RWX-flipped per page, verified patterns. */
-static int patch_ssl_all(FILE *log) {
+static int patch_ssl_all(FILE *log, uint32_t fw) {
     int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0 };
     size_t len = 0;
     if (sysctl(mib, 4, NULL, &len, NULL, 0) < 0 || len == 0) return 0;
@@ -1499,7 +1520,7 @@ static int patch_ssl_all(FILE *log) {
             struct kinfo_proc *kp = (struct kinfo_proc *)(buf + off);
             if (kp->ki_structsize <= 0) break;
             if (kp->ki_pid > 1 && kp->ki_pid != getpid()) {
-                int n = patch_ssl_bypass(log, kp->ki_pid, 0);
+                int n = patch_ssl_bypass(log, kp->ki_pid, 0, fw);
                 if (n > 0) {
                     fprintf(log, "[SSLALL] %s (pid %d): %d ssl patches\n",
                             kp->ki_comm, kp->ki_pid, n);
@@ -1716,7 +1737,7 @@ int main(void) {
         total_patches += patch_np_signed_in(log, pid, account_id, online_id,
                                            identity.native_token);
         {
-            int ssl = patch_ssl_bypass(log, pid, 1);
+            int ssl = patch_ssl_bypass(log, pid, 1, freedom_fw);
             if (ssl > 0) fprintf(log, "  [SSL] %d verify sites patched\n", ssl);
             total_patches += ssl;
         }
@@ -1836,7 +1857,7 @@ int main(void) {
             }
 #endif
             if (pid > 0) {
-                patch_ssl_bypass(log, pid, 0);
+                patch_ssl_bypass(log, pid, 0, freedom_fw);
                 if (i == 1) {
 #if FREEDOM_HERMES_URL_PATCH
                     /* Fast each tick, extra Action Card segments every 60 s,
@@ -1850,7 +1871,7 @@ int main(void) {
                 }
             }
         }
-        patch_ssl_all(log);
+        patch_ssl_all(log, freedom_fw);
         if (swept > 0) {
             fprintf(log, "[LOOP] re-swept %d hostnames\n", swept);
             fflush(log);
