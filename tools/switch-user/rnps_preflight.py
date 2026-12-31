@@ -174,6 +174,13 @@ class ReadOnlyPs5Debug:
         self.opcodes_used.add(PROCESS_READ)
         body = struct.pack("<IQI", pid, address, length)
         self.sock.sendall(struct.pack("<III", MAGIC, PROCESS_READ, len(body)) + body)
+        # Real ps5debug (and ps5debug-NG, PROTOCOL.md CMD_PROC_READ) answers
+        # every command with a 4-byte status word first, then the data.
+        # Skipping it desyncs the stream by 4 bytes per read -- caught on a
+        # real 14.40 console where later commands returned garbage statuses.
+        status, = struct.unpack("<I", self._exact(4))
+        if status != SUCCESS:
+            raise RuntimeError(f"debugger command 0x{PROCESS_READ:08x} returned 0x{status:08x}")
         return self._exact(length)
 
 

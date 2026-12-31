@@ -99,7 +99,7 @@ function startFakePs5Debug() {
             payload.writeUInt16LE(prot, at + 56);
           });
           sock.write(payload);
-        } else if (opcode === 0xbdaa0002) { // PROCESS_READ: raw bytes, no status word
+        } else if (opcode === 0xbdaa0002) { // PROCESS_READ: status word, then data (real ps5debug + ps5debug-NG framing)
           const address = body.readBigUInt64LE(4);
           const length = body.readUInt32LE(12);
           const out = Buffer.alloc(length);
@@ -110,7 +110,9 @@ function startFakePs5Debug() {
             const off = Number(address - CORE_BASE);
             scanBuf.copy(out, 0, off, off + length);
           }
-          sock.write(out);
+          const status = Buffer.alloc(4);
+          status.writeUInt32LE(SUCCESS);
+          sock.write(Buffer.concat([status, out]));
         } else {
           const payload = Buffer.alloc(4);
           payload.writeUInt32LE(0xdead, 0); // any write opcode must fail loudly
