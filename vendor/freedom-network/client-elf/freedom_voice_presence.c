@@ -135,6 +135,7 @@ static void *voice_thread(void *arg) {
     FILE *log = fopen("/data/freedom/voice_presence.log", "a");
     if (log) setvbuf(log, NULL, _IONBF, 0);
     FILE *audio_log = log ? log : stderr;
+    (void)audio_log; /* myPSN2: used only under FREEDOM_PARTY_AUDIO; keep -Werror builds green without it */
     FreedomVoiceWss ws = { .pool = -1, .socket = -1, .ssl = -1, .connection = -1 };
     char current_session[37] = {0};
     uint8_t frame_buffer[8192];
