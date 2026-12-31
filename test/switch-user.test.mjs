@@ -28,6 +28,9 @@ const scanBuf = Buffer.alloc(0x20000);
 scanBuf.write("https://ps5.%s.playstation.net/api/%s", 0x1000, "ascii");
 scanBuf.write("asm.%s.community.playstation.net", 0x18000, "ascii");
 scanBuf.write("cdn.rnps.dl.playstation.net", 0xfff0, "ascii");
+// Party-daemon style error immediates (mov eax/ebx, imm32) for --scan-hex.
+Buffer.from("b819375580", "hex").copy(scanBuf, 0x5000);
+Buffer.from("bb21375580", "hex").copy(scanBuf, 0x9000);
 // 13.60 guard bytes for libSceRnpsBundle.sprx (vendor reference). The 0x6f80
 // site deliberately mismatches, simulating 14.40: the survey must report it,
 // never "fix" it by writing.
@@ -199,6 +202,28 @@ test("--scan-hosts finds Sony host strings in ShellCore modules, read-only", asy
     // Straddles the 64 KiB chunk boundary: overlap must find it exactly once.
     assert.equal(mod.patterns["rnps.dl.playstation.net"].count, 1);
     assert.equal(mod.patterns["playstation.net"].count, 3);
+    for (const op of fake.opcodes) assert.ok(READ_ONLY.has(op), `non-read-only opcode 0x${op.toString(16)} sent`);
+  } finally {
+    await fake.close();
+  }
+});
+
+test("--scan-hex finds byte patterns in executable mappings, read-only", async () => {
+  const fake = await startFakePs5Debug();
+  try {
+    const run = await runAsync("python3", [PREFLIGHT, "127.0.0.1", "--port", String(fake.port), "--scan-hex", "19375580,21375580"]);
+    assert.equal(run.code, 0, run.stderr);
+    const report = JSON.parse(run.stdout);
+    assert.equal(report.mutations, 0);
+    assert.equal(report.byteScan.totalHits, 2);
+    const core = report.byteScan.processes.find(p => p.pid === CORE_PID);
+    assert.equal(core.ok, true);
+    const mod = core.mapsWithHits.find(m => m.name === "libSceNpManager.sprx");
+    assert.ok(mod, "libSceNpManager.sprx should have byte-pattern hits");
+    assert.equal(mod.patterns["19375580"].count, 1);
+    assert.ok(mod.patterns["19375580"].moduleOffsetsHex.includes("0x5001"));
+    assert.equal(mod.patterns["21375580"].count, 1);
+    assert.ok(mod.patterns["21375580"].moduleOffsetsHex.includes("0x9001"));
     for (const op of fake.opcodes) assert.ok(READ_ONLY.has(op), `non-read-only opcode 0x${op.toString(16)} sent`);
   } finally {
     await fake.close();

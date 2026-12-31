@@ -24,6 +24,11 @@ SceShellCore/SceShellUI/ScePartyDaemon for Sony host strings (the strings
 the vendor resident's hostname sweep rewrites on 13.60) and reports their
 module offsets. Nothing is rewritten.
 
+--scan-hex HEX[,HEX...] scans executable mappings (any name, so main images
+count) in the same target processes for exact byte patterns -- e.g. the
+party-daemon error immediates 19375580/21375580, which live in ScePartyDaemon's
+main image rather than in a library module. Read-only, same budget/read caps.
+
 --dump-module NAME --dump-dir DIR additionally dumps that module's readable
 mappings from --dump-process to host-side files (console stays read-only;
 existing files are never overwritten; a dump-manifest.json with per-segment
@@ -222,13 +227,15 @@ def survey_shellui(client: ReadOnlyPs5Debug, pid: int) -> dict:
     return entry
 
 
-def scan_process_hosts(client: ReadOnlyPs5Debug, pid: int, expected_name: str, budget: int) -> dict:
-    """Read-only scan of one process's Sce modules for Sony host strings.
+def scan_process(client: ReadOnlyPs5Debug, pid: int, expected_name: str, budget: int,
+                 pattern_specs, map_ok, result_key: str) -> dict:
+    """Read-only scan of one process's mappings for exact byte patterns.
 
-    Only file-backed-looking mappings (.sprx / libSce*) within size/budget
-    caps are read, in <=MAX_READ chunks with overlap so strings straddling
-    a chunk boundary are still found exactly once (offsets deduplicated).
-    Unreadable chunks are counted and skipped, never retried with writes.
+    pattern_specs is a list of (label, bytes); map_ok(m) decides which
+    mappings are read (size caps live in the callers). Mappings are read in
+    <=MAX_READ chunks with overlap so patterns straddling a chunk boundary
+    are still found exactly once (offsets deduplicated). Unreadable chunks
+    are counted and skipped, never retried with writes.
     """
     identity = client.process_info(pid)  # re-verify before any read
     result = {"pid": pid, "ok": identity == expected_name, "expectedName": expected_name}
@@ -236,7 +243,7 @@ def scan_process_hosts(client: ReadOnlyPs5Debug, pid: int, expected_name: str, b
         result["detail"] = f"identity mismatch: {identity!r}, refusing to scan"
         return result
     maps = client.process_maps(pid)
-    patterns = [p.encode("ascii") for p in SONY_HOST_PATTERNS]
+    patterns = [data for _label, data in pattern_specs]
     overlap = max(len(p) for p in patterns) - 1
     step = MAX_READ - overlap
     scanned = skipped = 0
@@ -244,17 +251,14 @@ def scan_process_hosts(client: ReadOnlyPs5Debug, pid: int, expected_name: str, b
     hits_modules = []
     truncated = False
     for m in maps:
-        lowered = m["name"].lower()
         size = m["end"] - m["start"]
-        if not (lowered.endswith(".sprx") or "libsce" in lowered):
-            continue
-        if not (m["prot"] & 1) or size <= 0 or size > MAX_SCAN_MAP_SIZE:
+        if not map_ok(m, size):
             continue
         if scanned >= budget:
             truncated = True
             break
         scanned_modules += 1
-        found = {pat: set() for pat in patterns}
+        found = {label: set() for label, _data in pattern_specs}
         addr = m["start"]
         while addr < m["end"]:
             want = min(MAX_READ, m["end"] - addr)
@@ -268,28 +272,46 @@ def scan_process_hosts(client: ReadOnlyPs5Debug, pid: int, expected_name: str, b
             if scanned > budget:
                 truncated = True
                 break
-            for pat in patterns:
-                start = 0
+            for label, pat in pattern_specs:
+                at = 0
                 while True:
-                    idx = data.find(pat, start)
+                    idx = data.find(pat, at)
                     if idx < 0:
                         break
-                    found[pat].add(addr + idx)
-                    start = idx + 1
+                    found[label].add(addr + idx)
+                    at = idx + 1
             addr += step
         module_hits = {
-            pat.decode("ascii"): {
+            label: {
                 "count": len(addrs),
                 "moduleOffsetsHex": [hex(a - m["start"] + m["offset"]) for a in sorted(addrs)[:8]],
             }
-            for pat, addrs in found.items() if addrs
+            for label, addrs in found.items() if addrs
         }
         if module_hits:
             hits_modules.append({"name": m["name"], "startHex": hex(m["start"]),
                                  "size": size, "patterns": module_hits})
     result.update({"scannedBytes": scanned, "skippedReads": skipped, "truncatedByBudget": truncated,
-                   "scannedModules": scanned_modules, "modulesWithSonyHosts": hits_modules})
+                   "scannedModules": scanned_modules, result_key: hits_modules})
     return result
+
+
+def scan_process_hosts(client: ReadOnlyPs5Debug, pid: int, expected_name: str, budget: int) -> dict:
+    """Sony-host string scan: file-backed Sce module mappings only."""
+    def map_ok(m, size):
+        lowered = m["name"].lower()
+        return ((lowered.endswith(".sprx") or "libsce" in lowered)
+                and (m["prot"] & 1) and 0 < size <= MAX_SCAN_MAP_SIZE)
+    specs = [(p, p.encode("ascii")) for p in SONY_HOST_PATTERNS]
+    return scan_process(client, pid, expected_name, budget, specs, map_ok, "modulesWithSonyHosts")
+
+
+def scan_process_hex(client: ReadOnlyPs5Debug, pid: int, expected_name: str, budget: int,
+                     pattern_specs) -> dict:
+    """Byte-pattern scan: executable mappings of any name (main images count)."""
+    def map_ok(m, size):
+        return (m["prot"] & 4) and 0 < size <= MAX_SCAN_MAP_SIZE
+    return scan_process(client, pid, expected_name, budget, pattern_specs, map_ok, "mapsWithHits")
 
 
 def dump_module(client: ReadOnlyPs5Debug, processes, process_name: str, pid_override,
@@ -388,7 +410,7 @@ def dump_module(client: ReadOnlyPs5Debug, processes, process_name: str, pid_over
 
 
 def survey(host, port, firmware, bundle_path, scan_hosts=False, scan_budget=DEFAULT_SCAN_BUDGET,
-           dump_module_name=None, dump_process="SceShellUI", dump_pid=None, dump_dir=None,
+           scan_hex=(), dump_module_name=None, dump_process="SceShellUI", dump_pid=None, dump_dir=None,
            dump_max_segment=DEFAULT_DUMP_MAX_SEGMENT, dump_max_total=DEFAULT_DUMP_MAX_TOTAL) -> dict:
     findings = []
     bundle_report, bundle_exit = None, 0
@@ -446,6 +468,34 @@ def survey(host, port, firmware, bundle_path, scan_hosts=False, scan_budget=DEFA
             if budget <= 0:
                 findings.append("Sony-host scan truncated by byte budget; re-run with a larger --scan-max-bytes")
 
+        hex_report = None
+        if scan_hex:
+            specs = []
+            for hx in scan_hex:
+                label = hx.strip().lower()
+                specs.append((label, bytes.fromhex(label)))
+            targets = [(name, pid) for name, pid in processes if name in SCAN_TARGET_PROCESSES][:6]
+            budget = scan_budget
+            entries = []
+            total_hex_hits = 0
+            for name, pid in targets:
+                try:
+                    entry = scan_process_hex(client, pid, name, budget, specs)
+                except Exception as exc:
+                    entry = {"pid": pid, "ok": False, "expectedName": name,
+                             "detail": f"{exc.__class__.__name__}: {exc}"}
+                if entry.get("ok"):
+                    budget -= entry.get("scannedBytes", 0)
+                    for mod in entry.get("mapsWithHits", []):
+                        total_hex_hits += sum(pat["count"] for pat in mod["patterns"].values())
+                entries.append(entry)
+            hex_report = {"processes": entries, "patternsHex": [label for label, _ in specs],
+                          "totalHits": total_hex_hits}
+            if total_hex_hits == 0:
+                findings.append("byte-pattern scan found no hits (check scannedBytes/truncatedByBudget before concluding the patterns are absent)")
+            if budget <= 0:
+                findings.append("byte-pattern scan truncated by byte budget; re-run with a larger --scan-max-bytes")
+
         if dump_module_name:
             try:
                 dump_report = dump_module(client, processes, dump_process, dump_pid,
@@ -470,6 +520,7 @@ def survey(host, port, firmware, bundle_path, scan_hosts=False, scan_budget=DEFA
             "processes": {"total": len(processes), "sceShellUI": shellui_pids, "sceRNPSApp": rnps_pids},
             "shellui": shellui,
             "sonyHostScan": scan_report,
+            "byteScan": hex_report,
             "moduleDump": dump_report,
             "bundle": bundle_report,
             "findings": findings,
@@ -487,6 +538,10 @@ def main(argv=None) -> int:
                         help="read-only scan of SceShellCore/SceShellUI/ScePartyDaemon modules for Sony host strings")
     parser.add_argument("--scan-max-bytes", type=int, default=DEFAULT_SCAN_BUDGET,
                         help="total byte budget for --scan-hosts (default %(default)s)")
+    parser.add_argument("--scan-hex", action="append", default=[],
+                        help="read-only scan of executable mappings for exact byte patterns, "
+                             "hex, comma-separated or repeated (e.g. --scan-hex 19375580,21375580); "
+                             "uses its own --scan-max-bytes budget")
     parser.add_argument("--dump-module", help="read-only dump of this exact module name (e.g. libSceRnpsBundle.sprx) to --dump-dir on this host")
     parser.add_argument("--dump-process", default="SceShellUI", help="process to dump the module from (default %(default)s)")
     parser.add_argument("--dump-pid", type=int, help="exact pid when several processes share the name")
@@ -497,9 +552,18 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.dump_module and not args.dump_dir:
         parser.error("--dump-module requires --dump-dir")
+    scan_hex = []
+    for chunk in args.scan_hex:
+        scan_hex += [h for h in chunk.split(",") if h.strip()]
+    for hx in scan_hex:
+        try:
+            bytes.fromhex(hx.strip())
+        except ValueError:
+            parser.error(f"--scan-hex pattern is not valid hex: {hx!r}")
     try:
         report, exit_code = survey(args.host, args.port, args.firmware, args.bundle,
                                    scan_hosts=args.scan_hosts, scan_budget=args.scan_max_bytes,
+                                   scan_hex=scan_hex,
                                    dump_module_name=args.dump_module, dump_process=args.dump_process,
                                    dump_pid=args.dump_pid, dump_dir=args.dump_dir,
                                    dump_max_segment=args.dump_max_segment, dump_max_total=args.dump_max_bytes)
