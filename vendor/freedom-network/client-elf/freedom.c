@@ -1641,7 +1641,9 @@ int main(void) {
         return 1;
     }
     const int fw_classes_verified = freedom_fw_patch_classes_verified(freedom_fw);
+    const int fw_party_verified = freedom_fw_party_verified(freedom_fw);
     (void)fw_classes_verified; /* still referenced in probe-only builds below */
+    (void)fw_party_verified;
 #if FREEDOM_TLS_PROBE_ONLY
     mkdir("/data/freedom", 0777);
     FILE *probe_log = fopen("/data/freedom/tls_probe.log", "a");
@@ -1764,7 +1766,7 @@ int main(void) {
         pid_t ppid = find_pid_by_name("ScePartyDaemon");
         if (ppid > 0) {
             int fixed = 0;
-            if (fw_classes_verified) {
+            if (fw_party_verified) {
                 fixed = patch_party_error_returns(log, ppid);
             } else {
                 fprintf(log, "  [FW] party error-return patch skipped on 0x%x: pattern not re-verified\n",
@@ -1833,7 +1835,7 @@ int main(void) {
         pid_t ppid = find_pid_by_name("ScePartyDaemon");
         if (ppid > 0) {
             swept += sweep_process(log, ppid, true); /* heap writes on */
-            int fixed = fw_classes_verified ? patch_party_error_returns(log, ppid) : 0;
+            int fixed = fw_party_verified ? patch_party_error_returns(log, ppid) : 0;
             if (fixed > 0) {
                 fprintf(log, "[LOOP] %d party error-returns patched\n", fixed);
                 fflush(log);

@@ -40,4 +40,14 @@ static inline int freedom_fw_patch_classes_verified(uint32_t fw) {
     return fw == 0x1360U;
 }
 
+/* Party error-return immediates (mov eax/ecx/ebx, 0x80553719|0x80553721)
+ * were re-measured on 14.40 from the operator's console 2026-12-31:
+ * --scan-hex over ScePartyDaemon's main image found all 17 resident sites
+ * (6x mov eax + 9x mov ecx + 1x mov ebx for 0x80553719, 1x mov eax for
+ * 0x80553721) at stable module offsets, exactly the 13.60 census. The
+ * resident's 5-byte exact patterns still fail closed per site. */
+static inline int freedom_fw_party_verified(uint32_t fw) {
+    return fw == 0x1360U || fw == 0x1440U;
+}
+
 #endif /* FREEDOM_FW_H */
