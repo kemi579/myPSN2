@@ -298,9 +298,17 @@ int main(void) {
         char dir[96]; snprintf(dir, sizeof(dir), "/system_data/priv/home/%x/np", userId);
         mkdir(dir, 0755);
     }
+#if FREEDOM_AUTH_DAT_FROM_TEMPLATE
     if (backup_once(cfgpath) != 0 || backup_once(authpath) != 0 ||
         replace_file(cfgpath, cfg, cfg_len) != 0 ||
         replace_file(authpath, auth_dat, sizeof(auth_dat)) != 0) {
+#else
+    /* myPSN2 (MYPSN2-PATCHES.md): externally pre-activated user; never
+     * overwrite the activator's auth.dat. */
+    LOG("auth.dat write skipped: externally pre-activated (FREEDOM_SKIP_AUTH_DAT)\n");
+    if (backup_once(cfgpath) != 0 ||
+        replace_file(cfgpath, cfg, cfg_len) != 0) {
+#endif
         LOG("[ERR] could not back up or replace local user files\n");
         notify("Freedom: local user activation files could not be saved");
         sceUserServiceTerminate();
@@ -308,7 +316,9 @@ int main(void) {
         return 1;
     }
     LOG("config.dat written\n");
+#if FREEDOM_AUTH_DAT_FROM_TEMPLATE
     LOG("auth.dat written\n");
+#endif
 
     int registry_errors = 0;
     if (sceRegMgrSetBin(REG_KEY_ACCOUNT_ID + slot_off, &acct64, sizeof(acct64)) != 0)

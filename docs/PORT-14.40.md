@@ -25,6 +25,20 @@
 и unified ELF без него не собирается ни под одну прошивку. Это прежний
 блокер, он не связан с портом на 14.40.
 
+Найденный обход через пред-активацию (исследование 2026-12-31): публичный
+AIO-Activator (Epinorr/ps5-account-activator v2.3.0, прошивки 14.00–14.42,
+тот же пинованный SDK `dfcd88c`) сам пишет `auth.dat`/`config.dat` и
+реестровые ключи foreground-пользователя — Freedom-signin моделировался на
+том же np-fake-signin. Поэтому в сборку добавлен режим пред-активации:
+`FREEDOM_SKIP_AUTH_DAT=1` (build_community/stage-payload/CI `preactivation`)
+компилирует шаг записи auth.dat полностью выключенным — ELF не несёт
+шаблон и не затирает файл активатора; свои config.dat и реестр Freedom
+пишет как раньше. Чужие подписанные байты шаблона в репозиторий не
+копируем. Настоящий шаблон по-прежнему поддерживается секретом
+`PS5_AUTH_DAT_PRIVATE_H` (CI-режим `real`). Порядок на консоли:
+титул логинится на сервере → AIO-Activator на том же foreground-юзере →
+unified ELF (preactivation) → ребут → тот же ELF резидентом.
+
 ## Что прибито к 13.60 в резиденте
 
 Аудит `tools/switch-user/fw1440_audit.py` классифицирует все патч-функции
@@ -194,13 +208,15 @@ python3 tools/switch-user/fw1440_audit.py   # повторный аудит ис
    новый `kve_offset` у `hermes_gc_heap`; обновить константу и снять гейт
    только после совпадения формата Hermes-объектов в дампе хипа.
 
-Сборка кандидата (на машине с SDK; по-прежнему нужен локальный
-`auth_dat.private.h`):
+Сборка кандидата (на машине с SDK; нужен локальный
+`auth_dat.private.h` либо `FREEDOM_SKIP_AUTH_DAT=1` при пред-активации
+пользователя внешним активатором):
 
 ```sh
 cd vendor/freedom-network
 FREEDOM_ALLOW_FW_1440=1 PS5_PAYLOAD_SDK=<sdk> bash client-elf/build_community.sh
 # результат: build/freedom_community_candidate_fw1440.elf
+# с FREEDOM_SKIP_AUTH_DAT=1: ..._fw1440_preact.elf
 ```
 
 Тот же кандидат собирается GitHub Actions (`.github/workflows/build-fw1440.yml`,
@@ -208,10 +224,11 @@ FREEDOM_ALLOW_FW_1440=1 PS5_PAYLOAD_SDK=<sdk> bash client-elf/build_community.sh
 исходников тем же `tools/console/build-payload-sdk.sh`, zig 0.13.0,
 `FREEDOM_ALLOW_FW_1440=1`. Если в репозитории задан секрет
 `PS5_AUTH_DAT_PRIVATE_H` (base64 заголовка с настоящим `auth_dat[]`) —
-артефакт `…-real-…` настоящий. Без секрета workflow подкладывает
-**dummy-заглушку** только для проверки компиляции — артефакт помечен
-`compilecheck` и на консоль его ставить нельзя. Первый зелёный прогон:
-run 52924124035 (2026-12-31, compilecheck-режим, артефакт ~131 КБ) —
+артефакт `…-real-…` настоящий. Без секрета собирается режим
+`preactivation` (`FREEDOM_SKIP_AUTH_DAT=1`, артефакт `…-preactivation-…`):
+шаг auth.dat выключен, и такой ELF ставится на консоль **только после**
+пред-активации пользователя внешним активатором. Первый зелёный прогон:
+run 52924124035 (2026-12-31, артефакт ~131 КБ) —
 fw1440-код компилируется и линкуется целиком; попутно в CI нашёлся и
 починен пре-существующий `-Werror`-брейк `audio_log` в
 `freedom_voice_presence.c` (см. `MYPSN2-PATCHES.md`).

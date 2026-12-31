@@ -19,6 +19,12 @@ fw1440="${FREEDOM_ALLOW_FW_1440:-0}"
 [[ "$fw1440" == 0 || "$fw1440" == 1 ]] || {
     echo 'FREEDOM_ALLOW_FW_1440 must be 0 or 1' >&2; exit 2;
 }
+# myPSN2: pre-activation builds (external activator owns auth.dat on the
+# console; see auth_dat.h). Default 0 = upstream template required.
+skip_auth="${FREEDOM_SKIP_AUTH_DAT:-0}"
+[[ "$skip_auth" == 0 || "$skip_auth" == 1 ]] || {
+    echo 'FREEDOM_SKIP_AUTH_DAT must be 0 or 1' >&2; exit 2;
+}
 [[ "$party_audio" == 0 || "$voice_presence" == 1 ]] || {
     echo 'FREEDOM_PARTY_AUDIO requires FREEDOM_VOICE_PRESENCE=1' >&2; exit 2;
 }
@@ -26,12 +32,13 @@ name="freedom_community_candidate.elf"
 if [[ "$voice_presence" == 1 ]]; then name="freedom_community_voice_candidate.elf"; fi
 if [[ "$party_audio" == 1 ]]; then name="freedom_community_audio_candidate.elf"; fi
 if [[ "$fw1440" == 1 ]]; then name="${name%.elf}_fw1440.elf"; fi
+if [[ "$skip_auth" == 1 ]]; then name="${name%.elf}_preact.elf"; fi
 
 common=(-target x86_64-linux-none -U__linux__ -D__FreeBSD__=11 -D__PS5__
         -DFREEDOM_TLS_VERIFY_BYPASS=0 -DFREEDOM_TLS_PROBE_ONLY=0
         -DFREEDOM_TLS_CTX_MODE=1 -DFREEDOM_HERMES_URL_PATCH=1
         -DFREEDOM_PUSH2_URL_PATCH=0 -DFREEDOM_PUSH2_ELIGIBILITY_PATCH=0
-        -DFREEDOM_VOICE_PRESENCE="$voice_presence" -DFREEDOM_PARTY_AUDIO="$party_audio" -DFREEDOM_ALLOW_FW_1440="$fw1440"
+        -DFREEDOM_VOICE_PRESENCE="$voice_presence" -DFREEDOM_PARTY_AUDIO="$party_audio" -DFREEDOM_ALLOW_FW_1440="$fw1440" -DFREEDOM_SKIP_AUTH_DAT="$skip_auth"
         -isystem "$sdk/target/include" -march=znver2 -fPIC -fno-stack-protector
         -fno-plt -ffunction-sections -fdata-sections -O2 -std=c11
         -Wall -Wextra -Werror)

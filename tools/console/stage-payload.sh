@@ -21,19 +21,28 @@ sdk=${PS5_PAYLOAD_SDK:-/opt/ps5-payload-sdk}
 [[ -n $host ]] || { echo "stage-payload: set MYPSN2_HOST" >&2; exit 2; }
 
 private=${PS5_AUTH_DAT_PRIVATE_H:-}
-if [[ -z $private ]]; then
-    for candidate in "$root/.offact-templates/auth_dat.private.h" \
-                     "$root/auth_dat.private.h"; do
-        [[ -f $candidate ]] && { private=$candidate; break; }
-    done
+skip_auth=${FREEDOM_SKIP_AUTH_DAT:-0}
+if [[ $skip_auth == 1 ]]; then
+    # Pre-activation build: an external activator owns auth.dat on the
+    # console. No template is required or staged; a supplied one is ignored
+    # so it can never be written to the console by accident.
+    private=""
+else
+    if [[ -z $private ]]; then
+        for candidate in "$root/.offact-templates/auth_dat.private.h" \
+                         "$root/auth_dat.private.h"; do
+            [[ -f $candidate ]] && { private=$candidate; break; }
+        done
+    fi
+    [[ -n $private && -f $private ]] || {
+        echo "stage-payload: missing activation template." >&2
+        echo "  Provide PS5_AUTH_DAT_PRIVATE_H or .offact-templates/auth_dat.private.h" >&2
+        echo "  defining 'static const unsigned char auth_dat[] = { ... };'." >&2
+        echo "  Upstream removed this input deliberately; it cannot be invented." >&2
+        echo "  Or set FREEDOM_SKIP_AUTH_DAT=1 after pre-activating the user externally." >&2
+        exit 3
+    }
 fi
-[[ -n $private && -f $private ]] || {
-    echo "stage-payload: missing activation template." >&2
-    echo "  Provide PS5_AUTH_DAT_PRIVATE_H or .offact-templates/auth_dat.private.h" >&2
-    echo "  defining 'static const unsigned char auth_dat[] = { ... };'." >&2
-    echo "  Upstream removed this input deliberately; it cannot be invented." >&2
-    exit 3
-}
 
 command -v zig >/dev/null || {
     echo "stage-payload: zig is required (https://ziglang.org/download/)" >&2
@@ -48,7 +57,7 @@ mkdir -p "$stage"
 rm -rf -- "$component" "$stage/build"
 cp -a "$root/vendor/freedom-network/client-elf" "$component"
 rm -f "$component/.gitignore"
-cp "$private" "$component/auth_dat.private.h"
+[[ -z $private ]] || cp "$private" "$component/auth_dat.private.h"
 
 python3 "$root/tools/console/brand.py" --root "$component" \
     --host "$host" --host-ip "$host_ip" --title-id "$title_id"
@@ -57,6 +66,7 @@ PS5_PAYLOAD_SDK="$sdk" \
 FREEDOM_VOICE_PRESENCE=${FREEDOM_VOICE_PRESENCE:-0} \
 FREEDOM_PARTY_AUDIO=${FREEDOM_PARTY_AUDIO:-0} \
 FREEDOM_ALLOW_FW_1440=${FREEDOM_ALLOW_FW_1440:-0} \
+FREEDOM_SKIP_AUTH_DAT="$skip_auth" \
     bash "$component/build_community.sh"
 
 echo
