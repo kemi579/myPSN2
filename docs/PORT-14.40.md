@@ -202,7 +202,11 @@ FREEDOM_ALLOW_FW_1440=1 PS5_PAYLOAD_SDK=<sdk> bash client-elf/build_community.sh
 `PS5_AUTH_DAT_PRIVATE_H` (base64 заголовка с настоящим `auth_dat[]`) —
 артефакт `…-real-…` настоящий. Без секрета workflow подкладывает
 **dummy-заглушку** только для проверки компиляции — артефакт помечен
-`compilecheck` и на консоль его ставить нельзя.
+`compilecheck` и на консоль его ставить нельзя. Первый зелёный прогон:
+run 52924124035 (2026-12-31, compilecheck-режим, артефакт ~131 КБ) —
+fw1440-код компилируется и линкуется целиком; попутно в CI нашёлся и
+починен пре-существующий `-Werror`-брейк `audio_log` в
+`freedom_voice_presence.c` (см. `MYPSN2-PATCHES.md`).
 
 Первый запуск на консоли — только с открытым логом
 (`/data/freedom/freedom.log`): счётчики патчей по классам должны быть
