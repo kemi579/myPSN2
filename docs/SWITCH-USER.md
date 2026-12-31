@@ -519,3 +519,16 @@ before mounting this form» — это намеренный fail-closed прот
 SceShellCore, `libSceSsl.sprx` из ScePartyDaemon), затем перемерка
 паттернов по классам из [PORT-14.40.md](PORT-14.40.md) и извлечение
 `NPXS40009.hbc` для гейта `bundle_check.py`.
+
+**Дампы сняты (2026-12-31, все `ok: true`, манифесты с SHA-256 получены):**
+
+| Модуль | Процесс | Всего байт | seg0 (код) SHA-256 |
+|---|---|---|---|
+| `libSceRnpsBundle.sprx` | SceShellUI (59) | 81920 | `9a90113456b61edde7cdb131c363a4c7358386474f25bbde646b25c8da9e5c4e` |
+| `libSceNpManager.sprx` | SceShellCore (58) | 409600 | `789b93673b82a983063a582c2bef3607ea67bfc73a7ab42187fec216d1879080` |
+| `libSceSsl.sprx` | ScePartyDaemon (64) | 1490944 | `e85809a8a21d73a7ff0212b6a72bd1b4fface6ccab9158f9beed4b4f6424ea0b` |
+
+Файлы сегментов (`*.bin`) пока на диске оператора; для перемерки по
+классам (экспорты/сигнатуры `libSceNpManager`, TLS-паттерны `libSceSsl`,
+код бандла) их нужно передать в репозиторий исследований zip-архивом.
+Сами дампы в git не коммитим (бинарники своей консоли, ~1.9 МБ).
