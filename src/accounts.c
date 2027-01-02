@@ -25,6 +25,7 @@ int sceUserServiceSetUserName(int32_t user_id, const char *name);
 /* Signature unverified in public SDKs (name-only export in libSceUserService);
    kept as a probe: callers surface the rc in the panel message. */
 int sceUserServiceSetAppearOfflineSetting(int32_t user_id, int32_t appear_offline);
+int sceUserServiceGetAppearOfflineSetting(int32_t user_id, int32_t *appear_offline);
 
 
 /* ------------------------------------------------------------------ *
@@ -254,12 +255,16 @@ accounts_action(const char *action, uint32_t user_id, uint64_t custom_id,
     npsignin_signin(user_id, name, &st);
     ok = st.ok;
     int ao = sceUserServiceSetAppearOfflineSetting((int32_t)user_id, 0);
-    snprintf(message, sizeof(message), "%s · appear-offline off (rc=%d)", st.message, ao);
+    int32_t ao_val = -1;
+    int gao = sceUserServiceGetAppearOfflineSetting((int32_t)user_id, &ao_val);
+    snprintf(message, sizeof(message), "%s · appear-offline off (rc=%d get=%d val=%d)", st.message, ao, gao, ao_val);
   } else if(!strcmp(action, "signout")) {
     npsignin_signout(user_id, name, &st);
     ok = st.ok;
     int ao = sceUserServiceSetAppearOfflineSetting((int32_t)user_id, 1);
-    snprintf(message, sizeof(message), "%s · appear-offline on (rc=%d)", st.message, ao);
+    int32_t ao_val = -1;
+    int gao = sceUserServiceGetAppearOfflineSetting((int32_t)user_id, &ao_val);
+    snprintf(message, sizeof(message), "%s · appear-offline on (rc=%d get=%d val=%d)", st.message, ao, gao, ao_val);
   } else {
     npsignin_status(user_id, name, &st);
     snprintf(message, sizeof(message), "unknown action");

@@ -116,6 +116,14 @@
     </div>
     <div class="hint" style="margin-top:10px"><b>Find a room</b> — every room people created on the server:</div>
     <div id="mypsn2-rooms" class="hint">Rooms: not loaded yet.</div>
+    <div id="mypsn2-voice" hidden>
+      <div class="hint" style="margin-top:8px">Voice (walkie-talkie): hold the button, talk, release to send to the room.</div>
+      <div class="row" style="margin-top:4px">
+        <button class="action" id="mypsn2-ptt">Hold to talk</button>
+        <button class="action ghost" id="mypsn2-mute">Mute voice playback</button>
+        <span class="hint" id="mypsn2-voice-status"></span>
+      </div>
+    </div>
     <div class="hint" style="margin-top:12px"><b>Friends</b> — add people by their online ID:</div>
     <div class="row">
       <input type="text" id="mypsn2-friend" placeholder="Friend online ID" style="width:180px">
@@ -478,6 +486,8 @@ function mypsn2CurrentRoom(){
   try{ return JSON.parse(localStorage.getItem('mypsn2.room')||'null'); }catch(e){ return null; }
 }
 function mypsn2SetCurrentRoom(room){
+  const prevRoom=mypsn2CurrentRoom();
+  if((room?room.id:null)!==(prevRoom?prevRoom.id:null)){ mypsn2VoiceSince=0; mypsn2PlayQueue=[]; }
   try{
     if(room) localStorage.setItem('mypsn2.room', JSON.stringify({id:room.id,name:room.name}));
     else localStorage.removeItem('mypsn2.room');
@@ -488,13 +498,71 @@ function mypsn2RenderRoomBar(room){
   const bar=$('#mypsn2-roombanner');
   if(!bar) return;
   const cur=room||mypsn2CurrentRoom();
-  if(!cur){ bar.hidden=true; bar.innerHTML=''; return; }
+  if(!cur){ bar.hidden=true; bar.innerHTML=''; const vb0=$('#mypsn2-voice'); if(vb0) vb0.hidden=true; return; }
   const on=mypsn2OnlineId();
   const members=(room&&room.members)||[];
   bar.hidden=false;
   bar.innerHTML=`<span class="rb-dot"></span><span class="rb-title">Room: ${escHtml(cur.name)}</span>`
     + `<span class="rb-members">${members.length?members.length+' online: '+members.map(escHtml).join(', '):'joined — refresh rooms to see members'}</span>`
     + (on?`<button class="action warn" onclick="mypsn2LeaveRoom('${cur.id}')">Leave room</button>`:'');
+  const vb=$('#mypsn2-voice'); if(vb) vb.hidden=false;
+}
+let mypsn2VoiceMuted=false, mypsn2VoiceSince=0, mypsn2Rec=null, mypsn2Chunks=[], mypsn2Playing=false, mypsn2PlayQueue=[];
+async function mypsn2VoicePoll(){
+  const cur=mypsn2CurrentRoom(); const srv=mypsn2Server(); const on=mypsn2OnlineId();
+  if(!cur||!srv||!on||mypsn2VoiceMuted) return;
+  try{
+    const r=await fetch(srv+'/mypsn2/voice?onlineId='+encodeURIComponent(on)+'&roomId='+encodeURIComponent(cur.id)+'&since='+mypsn2VoiceSince);
+    const j=await r.json().catch(()=>null);
+    if(!r.ok||!j||!j.ok) return;
+    mypsn2VoiceSince=j.latest;
+    for(const c of j.clips) mypsn2PlayQueue.push(c);
+    mypsn2VoicePlayNext();
+  }catch(e){}
+}
+function mypsn2VoicePlayNext(){
+  if(mypsn2Playing||mypsn2VoiceMuted||!mypsn2PlayQueue.length) return;
+  const c=mypsn2PlayQueue.shift();
+  mypsn2Playing=true;
+  const a=new Audio('data:'+(c.mime||'audio/webm')+';base64,'+c.audio);
+  a.onended=()=>{ mypsn2Playing=false; mypsn2VoicePlayNext(); };
+  a.onerror=a.onended;
+  a.play().catch(()=>{ mypsn2Playing=false; });
+}
+async function mypsn2PttStart(e){
+  if(e) e.preventDefault();
+  const st=$('#mypsn2-voice-status');
+  try{
+    if(!mypsn2Rec){
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      mypsn2Rec=new MediaRecorder(stream);
+      mypsn2Rec.ondataavailable=ev=>{ if(ev.data&&ev.data.size) mypsn2Chunks.push(ev.data); };
+      mypsn2Rec.onstop=async ()=>{
+        const mime=mypsn2Rec.mimeType||'audio/webm';
+        const blob=new Blob(mypsn2Chunks,{type:mime}); mypsn2Chunks=[];
+        const cur=mypsn2CurrentRoom(); const on=mypsn2OnlineId(); const srv=mypsn2Server();
+        if(st) st.textContent='sending…';
+        try{
+          const buf=new Uint8Array(await blob.arrayBuffer());
+          let bin=''; for(let i=0;i<buf.length;i+=0x8000) bin+=String.fromCharCode.apply(null,buf.subarray(i,i+0x8000));
+          const r=await fetch(srv+'/mypsn2/voice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({onlineId:on,roomId:cur.id,audio:btoa(bin),mime})});
+          const j=await r.json().catch(()=>null);
+          if(st) st.textContent=(r.ok&&j&&j.ok)?'sent':'send failed';
+        }catch(err){ if(st) st.textContent='send failed'; }
+      };
+    }
+    mypsn2Chunks=[];
+    mypsn2Rec.start();
+    if(st) st.textContent='recording… release to send';
+  }catch(err){ if(st) st.textContent='mic blocked: '+err.message; }
+}
+function mypsn2PttStop(){
+  if(mypsn2Rec&&mypsn2Rec.state==='recording') mypsn2Rec.stop();
+}
+function mypsn2ToggleMute(){
+  mypsn2VoiceMuted=!mypsn2VoiceMuted;
+  const b=$('#mypsn2-mute'); if(b) b.textContent=mypsn2VoiceMuted?'Unmute voice playback':'Mute voice playback';
+  if(mypsn2VoiceMuted) mypsn2PlayQueue=[];
 }
 let mypsn2DmWith=null;
 async function mypsn2FriendRequest(){
@@ -677,6 +745,10 @@ async function mypsn2LeaveRoom(id){
   const dmInp=$('#mypsn2-dm-input'); if(dmInp) dmInp.addEventListener('keydown',e=>{ if(e.key==='Enter') mypsn2DmSend(); });
   mypsn2LoadFriends();
   setInterval(()=>{ mypsn2UnreadRefresh(); mypsn2LoadFriends(); if(mypsn2DmWith) mypsn2DmRefresh(); }, 15000);
+  const ptt=$('#mypsn2-ptt');
+  if(ptt){ ptt.addEventListener('pointerdown',mypsn2PttStart); ['pointerup','pointerleave','pointercancel'].forEach(ev=>ptt.addEventListener(ev,mypsn2PttStop)); }
+  const muteB=$('#mypsn2-mute'); if(muteB) muteB.addEventListener('click',mypsn2ToggleMute);
+  setInterval(mypsn2VoicePoll,3000);
 })();
 
 loadAccounts();

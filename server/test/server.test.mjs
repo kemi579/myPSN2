@@ -165,3 +165,32 @@ test("friends + messages + invites flow", async () => {
   const blocked2 = await req("POST", "/mypsn2/messages", { onlineId: "Alice", to: "Bob", body: "still here?" });
   assert.equal(blocked2.status, 403);
 });
+
+test("voice clips for room members only", async () => {
+  await req("POST", "/mypsn2/register", { onlineId: "VoiceA" });
+  await req("POST", "/mypsn2/register", { onlineId: "VoiceB" });
+  await req("POST", "/mypsn2/register", { onlineId: "VoiceOut" });
+  const room = await req("POST", "/mypsn2/rooms", { onlineId: "VoiceA", name: "Voice Room" });
+  const roomId = room.json.room.id;
+
+  const outsider = await req("POST", "/mypsn2/voice", { onlineId: "VoiceOut", roomId, audio: "AAAA", mime: "audio/webm" });
+  assert.equal(outsider.status, 403);
+
+  const sent = await req("POST", "/mypsn2/voice", { onlineId: "VoiceA", roomId, audio: "QUJD", mime: "audio/webm" });
+  assert.equal(sent.status, 201);
+
+  await req("POST", "/mypsn2/rooms/join", { onlineId: "VoiceB", roomId });
+  const heard = await req("GET", `/mypsn2/voice?onlineId=VoiceB&roomId=${roomId}&since=0`);
+  assert.equal(heard.json.clips.length, 1);
+  assert.equal(heard.json.clips[0].from, "VoiceA");
+  assert.equal(heard.json.clips[0].audio, "QUJD");
+
+  const ownExcluded = await req("GET", `/mypsn2/voice?onlineId=VoiceA&roomId=${roomId}&since=0`);
+  assert.equal(ownExcluded.json.clips.length, 0);
+
+  const tooBig = await req("POST", "/mypsn2/voice", { onlineId: "VoiceA", roomId, audio: "A".repeat(400000), mime: "audio/webm" });
+  assert.equal(tooBig.status, 400);
+
+  await req("POST", "/mypsn2/rooms/leave", { onlineId: "VoiceA", roomId });
+  await req("POST", "/mypsn2/rooms/leave", { onlineId: "VoiceB", roomId });
+});

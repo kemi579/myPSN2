@@ -56,6 +56,7 @@ button:hover{filter:brightness(1.15)}button.alt{background:#1f6feb}button.warn{b
 <div class="card"><b>Find a room</b><div class="hint">Every room on this server:</div><div id="rooms"><p class="hint">Loading…</p></div></div>
 <div class="card"><b>Friends</b><div class="row" style="margin-top:8px"><input id="friend" placeholder="Friend online ID" style="width:200px"><button id="addfriend" class="alt">Send friend request</button><button id="refreshfriends" class="ghost">Refresh friends</button></div><div id="friends"><p class="hint">Not loaded.</p></div></div>
 <div class="card" id="dmcard" hidden><b id="dmtitle">Messages</b><div id="dmthread"></div><div class="row" style="margin-top:8px"><input id="dminput" placeholder="Type a message…" style="width:260px" maxlength="500"><button id="dmsend">Send</button><button id="dmclose" class="ghost">Close</button></div></div>
+<div class="card" id="voicecard" hidden><b>Voice</b><div class="hint">Walkie-talkie voice clips for your current room: hold the button, talk, release to send.</div><div class="row" style="margin-top:8px"><button id="ptt">Hold to talk</button><button id="voicemute" class="ghost">Mute playback</button><span class="hint" id="voicestatus"></span></div></div>
 <script>
 var $=function(s){return document.querySelector(s)};
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -83,10 +84,10 @@ async function loadRooms(){
     el.querySelectorAll('[data-leave]').forEach(function(b){b.onclick=function(){leaveRoom(b.getAttribute('data-leave'))}});
   }catch(e){el.innerHTML='<p class="hint">rooms failed: '+esc(e.message)+'</p>';}
 }
-async function joinRoom(id){var on=onlineId(); if(!on){msg('type your online ID first');return;} try{await api('/mypsn2/rooms/join',{onlineId:on,roomId:id}); msg('joined'); await loadRooms();}catch(e){msg('join failed: '+e.message)}}
-async function leaveRoom(id){var on=onlineId(); if(!on){msg('type your online ID first');return;} try{await api('/mypsn2/rooms/leave',{onlineId:on,roomId:id}); msg('left'); await loadRooms();}catch(e){msg('leave failed: '+e.message)}}
+async function joinRoom(id){var on=onlineId(); if(!on){msg('type your online ID first');return;} try{await api('/mypsn2/rooms/join',{onlineId:on,roomId:id}); msg('joined'); myRoomId=id; voiceSince=0; $('#voicecard').hidden=false; await loadRooms();}catch(e){msg('join failed: '+e.message)}}
+async function leaveRoom(id){var on=onlineId(); if(!on){msg('type your online ID first');return;} try{await api('/mypsn2/rooms/leave',{onlineId:on,roomId:id}); msg('left'); if(myRoomId===id){myRoomId=null; voiceQueue=[]; $('#voicecard').hidden=true;} await loadRooms();}catch(e){msg('leave failed: '+e.message)}}
 $('#reg').onclick=async function(){var on=onlineId(); if(!on){msg('type an online ID first');return;} if(looksHex(on)){msg('that is an Account ID — type a nickname as your online ID');return;} try{var j=await api('/mypsn2/register',{onlineId:on}); try{localStorage.setItem('mypsn2.onlineId',on)}catch(e){} msg('registered '+j.onlineId+' — Account ID '+j.accountIdHex); await loadRooms();}catch(e){msg('register failed: '+e.message)}};
-$('#create').onclick=async function(){var on=onlineId(); var nm=($('#roomname').value||'').trim(); if(!on){msg('type your online ID first');return;} if(looksHex(on)){msg('that is an Account ID — type a nickname as your online ID');return;} if(!nm){msg('type a room name');return;} try{var j=await api('/mypsn2/rooms',{onlineId:on,name:nm}); msg('room created: '+j.room.name); await loadRooms();}catch(e){msg('create failed: '+e.message)}};
+$('#create').onclick=async function(){var on=onlineId(); var nm=($('#roomname').value||'').trim(); if(!on){msg('type your online ID first');return;} if(looksHex(on)){msg('that is an Account ID — type a nickname as your online ID');return;} if(!nm){msg('type a room name');return;} try{var j=await api('/mypsn2/rooms',{onlineId:on,name:nm}); msg('room created: '+j.room.name); myRoomId=j.room.id; voiceSince=0; $('#voicecard').hidden=false; await loadRooms();}catch(e){msg('create failed: '+e.message)}};
 $('#refresh').onclick=loadRooms;
 loadRooms();
 var dmWith=null;
@@ -137,6 +138,56 @@ $('#dmclose').onclick=dmClose;
 $('#dminput').addEventListener('keydown',function(e){if(e.key==='Enter') $('#dmsend').click();});
 setInterval(function(){loadFriends(); if(dmWith) dmRefresh();},15000);
 loadFriends();
+var myRoomId=null, voiceSince=0, voiceMuted=false, voiceQueue=[], voicePlaying=false, rec=null, recChunks=[];
+async function voicePoll(){
+  var on=onlineId(); if(!myRoomId||!on||voiceMuted) return;
+  try{
+    var j=await api('/mypsn2/voice?onlineId='+encodeURIComponent(on)+'&roomId='+encodeURIComponent(myRoomId)+'&since='+voiceSince);
+    voiceSince=j.latest;
+    j.clips.forEach(function(c){voiceQueue.push(c)});
+    voicePlayNext();
+  }catch(e){}
+}
+function voicePlayNext(){
+  if(voicePlaying||voiceMuted||!voiceQueue.length) return;
+  var c=voiceQueue.shift(); voicePlaying=true;
+  var a=new Audio('data:'+(c.mime||'audio/webm')+';base64,'+c.audio);
+  a.onended=function(){voicePlaying=false; voicePlayNext();};
+  a.onerror=a.onended;
+  a.play().catch(function(){voicePlaying=false;});
+}
+async function pttStart(e){
+  if(e&&e.preventDefault) e.preventDefault();
+  var st=$('#voicestatus');
+  try{
+    if(!rec){
+      var stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      rec=new MediaRecorder(stream);
+      rec.ondataavailable=function(ev){if(ev.data&&ev.data.size) recChunks.push(ev.data);};
+      rec.onstop=async function(){
+        var mime=rec.mimeType||'audio/webm';
+        var blob=new Blob(recChunks,{type:mime}); recChunks=[];
+        var on=onlineId(); if(!myRoomId||!on) return;
+        if(st) st.textContent='sending…';
+        try{
+          var buf=new Uint8Array(await blob.arrayBuffer());
+          var bin=''; for(var i=0;i<buf.length;i+=0x8000){ bin+=String.fromCharCode.apply(null,buf.subarray(i,i+0x8000)); }
+          var r=await fetch('/mypsn2/voice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({onlineId:on,roomId:myRoomId,audio:btoa(bin),mime:mime})});
+          var j=await r.json().catch(function(){return null});
+          if(st) st.textContent=(r.ok&&j&&j.ok)?'sent':'send failed';
+        }catch(err){ if(st) st.textContent='send failed'; }
+      };
+    }
+    recChunks=[]; rec.start();
+    if(st) st.textContent='recording… release to send';
+  }catch(err){ if(st) st.textContent='mic blocked: '+err.message; }
+}
+function pttStop(){ if(rec&&rec.state==='recording') rec.stop(); }
+$('#ptt').addEventListener('pointerdown',pttStart);
+['pointerup','pointerleave','pointercancel'].forEach(function(ev){$('#ptt').addEventListener(ev,pttStop);});
+$('#voicemute').onclick=function(){ voiceMuted=!voiceMuted; this.textContent=voiceMuted?'Unmute playback':'Mute playback'; if(voiceMuted) voiceQueue=[]; };
+setInterval(voicePoll,3000);
+
 
 </script></main></body></html>`;
 
@@ -202,6 +253,9 @@ export function createMyPsnServer({ dbPath } = {}) {
     accountIdDec: String(row.account_id),
     accountIdHex: "0x" + BigInt(row.account_id).toString(16),
   });
+  const voiceClips = new Map(); // roomId -> [{id,from,audio,mime,at}] (RAM only)
+  let voiceSeq = 0;
+
   const roomPayload = (r) => ({
     id: r.id, name: r.name, owner: r.owner,
     members: [...r.members], memberCount: r.members.size, createdAt: r.createdAt,
@@ -235,11 +289,13 @@ export function createMyPsnServer({ dbPath } = {}) {
   async function readBody(req) {
     const chunks = [];
     let size = 0;
+    let tooBig = false;
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > 65536) throw new Error("body too large");
-      chunks.push(chunk);
+      if (size > 524288) { tooBig = true; continue; }
+      if (!tooBig) chunks.push(chunk);
     }
+    if (tooBig) throw new Error("body too large");
     if (!chunks.length) return {};
     try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
     catch { throw new Error("invalid JSON"); }
@@ -426,6 +482,38 @@ export function createMyPsnServer({ dbPath } = {}) {
         return fail(res, 404, "unknown messages endpoint");
       }
 
+      if (p === "/mypsn2/voice") {
+        if (method === "POST") {
+          const { onlineId, roomId, audio, mime } = await readBody(req);
+          if (!userRow(onlineId)) return fail(res, 404, "no such myPSN2 user");
+          const room = rooms.get(roomId);
+          if (!room) return fail(res, 404, "no such room");
+          if (!room.members.has(onlineId)) return fail(res, 403, "not a room member");
+          if (typeof audio !== "string" || !audio || audio.length > 350000) return fail(res, 400, "invalid audio");
+          const m = typeof mime === "string" && mime.startsWith("audio/") && mime.length <= 64 ? mime : "audio/webm";
+          const clip = { id: ++voiceSeq, from: onlineId, audio, mime: m, at: now() };
+          if (!voiceClips.has(roomId)) voiceClips.set(roomId, []);
+          const arr = voiceClips.get(roomId);
+          arr.push(clip);
+          while (arr.length > 50) arr.shift();
+          return send(res, 201, { ok: true, id: clip.id });
+        }
+        if (method === "GET") {
+          const onlineId = url.searchParams.get("onlineId") || "";
+          const roomId = url.searchParams.get("roomId") || "";
+          const since = Number(url.searchParams.get("since") || 0) || 0;
+          if (!userRow(onlineId)) return fail(res, 404, "no such myPSN2 user");
+          const room = rooms.get(roomId);
+          if (!room) return fail(res, 404, "no such room");
+          if (!room.members.has(onlineId)) return fail(res, 403, "not a room member");
+          const clips = (voiceClips.get(roomId) || [])
+            .filter((c) => c.id > since && c.from !== onlineId)
+            .map((c) => ({ id: c.id, from: c.from, audio: c.audio, mime: c.mime, at: c.at }));
+          return send(res, 200, { ok: true, clips, latest: voiceSeq });
+        }
+        return fail(res, 405, "method not allowed");
+      }
+
       if (p === "/mypsn2/rooms" || p.startsWith("/mypsn2/rooms/")) {
         if (method === "GET" && p === "/mypsn2/rooms") {
           return send(res, 200, { ok: true, rooms: [...rooms.values()].map(roomPayload) });
@@ -467,6 +555,7 @@ export function createMyPsnServer({ dbPath } = {}) {
           if (!room.members.size) {
             db.prepare("DELETE FROM rooms WHERE id=?").run(room.id);
             rooms.delete(room.id);
+            voiceClips.delete(room.id);
           }
           return send(res, 200, { ok: true, room: roomPayload(room) });
         }

@@ -40,6 +40,8 @@ with `PORT` (default 9443).
 | `GET /mypsn2/messages?onlineId=&with=` | thread (marks incoming read) |
 | `GET /mypsn2/messages/inbox?onlineId=` | conversation summaries + unread counts |
 | `GET /mypsn2/messages/unread?onlineId=` | total unread count |
+| `POST /mypsn2/voice {onlineId,roomId,audio,mime}` | send a voice clip (room members only, RAM ring of 50) |
+| `GET /mypsn2/voice?onlineId=&roomId=&since=` | clips from others newer than `since` (walkie-talkie playback) |
 
 All responses carry `Access-Control-Allow-Origin: *` because the caller is
 the fork's browser UI on `:6770`. Users and rooms persist in SQLite.
