@@ -115,7 +115,7 @@ jobs:
             -DSQLITE_OMIT_LOCALTIME -DSQLITE_OMIT_UTF16 \
             -DSQLITE_OMIT_DESERIALIZE -DSQLITE_OMIT_LOOKASIDE \
             -DSQLITE_OMIT_COMPLETE -DSQLITE_OMIT_AUTOMATIC_INDEX \
-            -DSQLITE_OMIT_CTE -DSQLITE_OMIT_WINDOWFUNC -DSQLITE_OMIT_VACUUM \
+            -DSQLITE_OMIT_VACUUM \
             -c sqlite3.c -o sqlite3.o > sqlite-build.out 2>&1; then
             echo "::error::sqlite3 compile failed:"
             grep -E "error:" sqlite-build.out | head -15 | while IFS= read -r l; do echo "::error::$l"; done
