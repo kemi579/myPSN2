@@ -9,12 +9,13 @@
 //   GET  /mypsn2/activator/avatar?onlineId=   profile avatar (404 until set)
 //   POST /mypsn2/presence {onlineId,status}   online status reported by UI
 //   GET  /mypsn2/presence?onlineId=           read it back
-//   POST /mypsn2/rooms {onlineId,name}        create a room (text list for now)
+//   POST /mypsn2/rooms {onlineId,name}        create a room (persisted in SQLite)
 //   GET  /mypsn2/rooms                        list rooms + members
 //   POST /mypsn2/rooms/join|leave {onlineId,roomId}
 //
 // Users persist in SQLite (MYPSN2_DB or ./data/mypsn2.db); rooms are
-// in-memory for now (voice/chat joins later). All responses carry
+// persisted too (voice/chat joins later). GET / serves the rooms
+// site page: register, create a room, find/join rooms from the browser. All responses carry
 // CORS * because the caller is the fork's browser UI on another origin.
 import http from "node:http";
 import fs from "node:fs";
@@ -25,6 +26,67 @@ import { pathToFileURL } from "node:url";
 
 const STATUSES = new Set(["online", "offline", "away", "invisible"]);
 const ONLINE_ID_RE = /^[A-Za-z0-9_.\-]{1,32}$/;
+
+const SITE_PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>myPSN2 — rooms</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;background:radial-gradient(1000px 500px at 20% -10%,#16283e,#0e1116 45%) fixed,#0e1116;color:#e6edf3}
+main{max-width:760px;margin:0 auto;padding:24px 18px}
+h1{font-size:20px;margin:0 0 4px}.sub{color:#7d8794;font-size:13px;margin-bottom:18px}
+.card{background:#11161d;border:1px solid #232a33;border-radius:12px;padding:16px;margin-bottom:14px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+input{background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:6px;padding:9px 10px;font-size:14px}
+input:focus{outline:none;border-color:#1f6feb;box-shadow:0 0 0 3px #1f6feb33}
+button{background:#238636;color:#fff;border:0;padding:9px 16px;border-radius:6px;cursor:pointer;font-size:14px;transition:filter .15s}
+button:hover{filter:brightness(1.15)}button.alt{background:#1f6feb}button.warn{background:#9e3b2e}button.ghost{background:#21262d;color:#adbac7}
+.room{background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:10px 12px;margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.msg{color:#8b949e;font-size:13px;margin-top:10px;min-height:18px}
+.hint{color:#7d8794;font-size:12px}
+.pill{display:inline-block;padding:2px 10px;border-radius:10px;font-size:11px;background:#17351f;color:#56d364}
+</style></head><body><main>
+<h1>myPSN2 rooms</h1><div class="sub">Create a room or find one people already made — then join from here or from the PS5 panel.</div>
+<div class="card">
+<div class="row"><input id="online" placeholder="Your online ID" style="width:200px"><button id="reg" class="alt">Register</button></div>
+<div class="row" style="margin-top:10px"><input id="roomname" placeholder="New room name" style="width:200px"><button id="create">Create room</button><button id="refresh" class="ghost">Refresh rooms</button></div>
+<div class="msg" id="msg"></div>
+</div>
+<div class="card"><b>Find a room</b><div class="hint">Every room on this server:</div><div id="rooms"><p class="hint">Loading…</p></div></div>
+<script>
+var $=function(s){return document.querySelector(s)};
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function onlineId(){return ($('#online').value||'').trim()}
+function msg(t){$('#msg').textContent=t}
+try{var saved=localStorage.getItem('mypsn2.onlineId'); if(saved) $('#online').value=saved;}catch(e){}
+async function api(path,body){
+  var opts=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
+  var r=await fetch(path,opts); var j=await r.json().catch(function(){return null});
+  if(!r.ok||!j||!j.ok) throw new Error((j&&j.error)||('HTTP '+r.status));
+  return j;
+}
+async function loadRooms(){
+  var el=$('#rooms');
+  try{
+    var j=await api('/mypsn2/rooms'); var on=onlineId();
+    if(!j.rooms.length){el.innerHTML='<p class="hint">No rooms yet — create the first one.</p>';return;}
+    el.innerHTML=j.rooms.map(function(rm){
+      var member=on&&rm.members.indexOf(on)>=0;
+      var btn=member?'<button class="warn" data-leave="'+rm.id+'">Leave</button>':'<button data-join="'+rm.id+'">Join</button>';
+      return '<div class="room"><span><b>'+esc(rm.name)+'</b> <span class="pill">'+rm.members.length+' online</span><br><span class="hint">members: '+rm.members.map(esc).join(', ')+'</span></span>'+btn+'</div>';
+    }).join('');
+    el.querySelectorAll('[data-join]').forEach(function(b){b.onclick=function(){joinRoom(b.getAttribute('data-join'))}});
+    el.querySelectorAll('[data-leave]').forEach(function(b){b.onclick=function(){leaveRoom(b.getAttribute('data-leave'))}});
+  }catch(e){el.innerHTML='<p class="hint">rooms failed: '+esc(e.message)+'</p>';}
+}
+async function joinRoom(id){var on=onlineId(); if(!on){msg('type your online ID first');return;} try{await api('/mypsn2/rooms/join',{onlineId:on,roomId:id}); msg('joined'); await loadRooms();}catch(e){msg('join failed: '+e.message)}}
+async function leaveRoom(id){var on=onlineId(); if(!on){msg('type your online ID first');return;} try{await api('/mypsn2/rooms/leave',{onlineId:on,roomId:id}); msg('left'); await loadRooms();}catch(e){msg('leave failed: '+e.message)}}
+$('#reg').onclick=async function(){var on=onlineId(); if(!on){msg('type an online ID first');return;} try{var j=await api('/mypsn2/register',{onlineId:on}); try{localStorage.setItem('mypsn2.onlineId',on)}catch(e){} msg('registered '+j.onlineId+' — Account ID '+j.accountIdHex); await loadRooms();}catch(e){msg('register failed: '+e.message)}};
+$('#create').onclick=async function(){var on=onlineId(); var nm=($('#roomname').value||'').trim(); if(!on){msg('type your online ID first');return;} if(!nm){msg('type a room name');return;} try{var j=await api('/mypsn2/rooms',{onlineId:on,name:nm}); msg('room created: '+j.room.name); await loadRooms();}catch(e){msg('create failed: '+e.message)}};
+$('#refresh').onclick=loadRooms;
+loadRooms();
+</script></main></body></html>`;
+
 
 export function createMyPsnServer({ dbPath } = {}) {
   const file = dbPath || path.resolve(process.env.MYPSN2_DB || "./data/mypsn2.db");
@@ -37,7 +99,27 @@ export function createMyPsnServer({ dbPath } = {}) {
     updated_at TEXT NOT NULL
   )`);
 
-  const rooms = new Map(); // id -> { id, name, owner, members: Set<string> }
+  db.exec(`CREATE TABLE IF NOT EXISTS rooms (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS room_members (
+    room_id TEXT NOT NULL,
+    online_id TEXT NOT NULL,
+    joined_at TEXT NOT NULL,
+    PRIMARY KEY (room_id, online_id)
+  )`);
+
+  const rooms = new Map(); // id -> { id, name, owner, members: Set<string>, createdAt }
+  for (const r of db.prepare("SELECT * FROM rooms ORDER BY created_at").all()) {
+    const members = db.prepare(
+      "SELECT online_id FROM room_members WHERE room_id=? ORDER BY joined_at"
+    ).all(r.id).map((m) => m.online_id);
+    if (members.length)
+      rooms.set(r.id, { id: r.id, name: r.name, owner: r.owner, members: new Set(members), createdAt: r.created_at });
+  }
   const now = () => new Date().toISOString();
   const genAccountId = () =>
     (1000000000000000000n + (BigInt(randomBytes(8).readBigUInt64BE()) % 8000000000000000000n)).toString();
@@ -49,7 +131,10 @@ export function createMyPsnServer({ dbPath } = {}) {
     accountIdDec: String(row.account_id),
     accountIdHex: "0x" + BigInt(row.account_id).toString(16),
   });
-  const roomPayload = (r) => ({ id: r.id, name: r.name, owner: r.owner, members: [...r.members] });
+  const roomPayload = (r) => ({
+    id: r.id, name: r.name, owner: r.owner,
+    members: [...r.members], memberCount: r.members.size, createdAt: r.createdAt,
+  });
   const setPresence = (onlineId, status) =>
     db.prepare("UPDATE users SET presence=?, updated_at=? WHERE online_id=?").run(status, now(), onlineId);
 
@@ -96,10 +181,7 @@ export function createMyPsnServer({ dbPath } = {}) {
       }
 
       if (p === "/" && method === "GET") {
-        return send(res, 200,
-          "<!doctype html><title>myPSN2 server</title><h1>myPSN2 server running</h1>" +
-          "<p>MangoScango fork companion. Health: /freedom/health · Rooms: /mypsn2/rooms</p>",
-          "text/html; charset=utf-8");
+        return send(res, 200, SITE_PAGE, "text/html; charset=utf-8");
       }
 
       if (p === "/mypsn2/discover") {
@@ -178,7 +260,12 @@ export function createMyPsnServer({ dbPath } = {}) {
             name: roomName,
             owner: onlineId,
             members: new Set([onlineId]),
+            createdAt: now(),
           };
+          db.prepare("INSERT INTO rooms (id, name, owner, created_at) VALUES (?,?,?,?)")
+            .run(room.id, room.name, room.owner, room.createdAt);
+          db.prepare("INSERT INTO room_members (room_id, online_id, joined_at) VALUES (?,?,?)")
+            .run(room.id, onlineId, room.createdAt);
           rooms.set(room.id, room);
           setPresence(onlineId, "online");
           return send(res, 201, { ok: true, room: roomPayload(room) });
@@ -187,12 +274,18 @@ export function createMyPsnServer({ dbPath } = {}) {
         if (!room) return fail(res, 404, "no such room");
         if (p === "/mypsn2/rooms/join") {
           room.members.add(onlineId);
+          db.prepare("INSERT OR IGNORE INTO room_members (room_id, online_id, joined_at) VALUES (?,?,?)")
+            .run(room.id, onlineId, now());
           setPresence(onlineId, "online");
           return send(res, 200, { ok: true, room: roomPayload(room) });
         }
         if (p === "/mypsn2/rooms/leave") {
           room.members.delete(onlineId);
-          if (!room.members.size) rooms.delete(room.id);
+          db.prepare("DELETE FROM room_members WHERE room_id=? AND online_id=?").run(room.id, onlineId);
+          if (!room.members.size) {
+            db.prepare("DELETE FROM rooms WHERE id=?").run(room.id);
+            rooms.delete(room.id);
+          }
           return send(res, 200, { ok: true, room: roomPayload(room) });
         }
         return fail(res, 404, "unknown activator endpoint");

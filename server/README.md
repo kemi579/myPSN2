@@ -33,7 +33,8 @@ with `PORT` (default 9443).
 | `POST /mypsn2/rooms/join\|leave {onlineId,roomId}` | membership |
 
 All responses carry `Access-Control-Allow-Origin: *` because the caller is
-the fork's browser UI on `:6770`. Rooms are in-memory for now; users persist
-in SQLite. Next steps, little by little: persistent rooms, then a voice/star
+the fork's browser UI on `:6770`. Users and rooms persist in SQLite.
+`GET /` is the site page: register, create a room, and find/join rooms from
+the browser — the same rooms the PS5 panel (`:6770`) lists. Next steps, little by little: persistent rooms, then a voice/star
 protocol carried by the ELF in `../src/` — every step proven on hardware via
 logs only, no dumps.

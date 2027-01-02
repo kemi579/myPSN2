@@ -88,3 +88,32 @@ test("rooms: create, list, join, leave", async () => {
   const nobody = await req("POST", "/mypsn2/rooms", { onlineId: "Nobody", name: "X" });
   assert.equal(nobody.status, 404);
 });
+
+test("rooms persist across restart", async () => {
+  await req("POST", "/mypsn2/register", { onlineId: "PersistUser" });
+  const created = await req("POST", "/mypsn2/rooms", { onlineId: "PersistUser", name: "Persistent Room" });
+  assert.equal(created.status, 201);
+
+  await new Promise((resolve) => server.close(resolve));
+  const server2 = createMyPsnServer({ dbPath: DB });
+  await new Promise((resolve) => server2.listen(0, "127.0.0.1", resolve));
+  const base2 = `http://127.0.0.1:${server2.address().port}`;
+  const list = await (await fetch(base2 + "/mypsn2/rooms")).json();
+  assert.equal(list.rooms.length, 1);
+  assert.equal(list.rooms[0].name, "Persistent Room");
+  assert.deepEqual(list.rooms[0].members, ["PersistUser"]);
+  assert.equal(list.rooms[0].memberCount, 1);
+  await new Promise((resolve) => server2.close(resolve));
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+  await req("POST", "/mypsn2/rooms/leave", { onlineId: "PersistUser", roomId: created.json.room.id });
+});
+
+test("site page serves rooms UI at /", async () => {
+  const res = await fetch(base + "/");
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /Find a room/);
+  assert.match(html, /Create room/);
+});

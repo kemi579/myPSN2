@@ -74,6 +74,10 @@
   button.action:active { transform: translateY(1px); }
   input:focus, select:focus { outline: none; border-color: #1f6feb; box-shadow: 0 0 0 3px #1f6feb33; }
   .roomrow { background: #0d1117; border: 1px solid #21262d; border-radius: 8px; padding: 8px 10px; align-items: center; }
+  .roombar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 14px; border: 1px solid #1f6feb55; border-left: 3px solid #1f6feb; border-radius: 12px; background: linear-gradient(90deg, #12233d, #11161d); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .roombar .rb-dot { width: 10px; height: 10px; border-radius: 50%; background: #56d364; box-shadow: 0 0 10px #56d364; flex: 0 0 auto; }
+  .roombar .rb-title { font-weight: 700; }
+  .roombar .rb-members { color: #adbac7; font-size: 13px; }
   .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   @media (max-width: 620px) { .idgrid { grid-template-columns: 1fr; } }
 </style>
@@ -90,6 +94,7 @@
   </div>
 </header>
 <main>
+  <div id="mypsn2-roombanner" class="roombar" hidden></div>
     <section class="acct linkpanel" id="mypsn2-panel">
     <div class="top"><span class="name">myPSN2 link</span><span class="hint">fork addition</span></div>
     <p class="hint">Fetch the Account ID your myPSN2 server issued at title sign-in and use it here, so Freedom and this console agree on one ID. Your browser talks to your PC server — the payload itself never calls it.</p>
@@ -105,6 +110,7 @@
       <button class="action" onclick="mypsn2CreateRoom()">Create room</button>
       <button class="action ghost" onclick="mypsn2LoadRooms()">Refresh rooms</button>
     </div>
+    <div class="hint" style="margin-top:10px"><b>Find a room</b> — every room people created on the server:</div>
     <div id="mypsn2-rooms" class="hint">Rooms: not loaded yet.</div>
     <div class="msg" id="mypsn2-status"></div>
   </section>
@@ -437,6 +443,28 @@ async function mypsn2Avatar(){
     }
   }catch(e){ mypsn2Msg('avatar failed: '+e.message); }
 }
+function mypsn2CurrentRoom(){
+  try{ return JSON.parse(localStorage.getItem('mypsn2.room')||'null'); }catch(e){ return null; }
+}
+function mypsn2SetCurrentRoom(room){
+  try{
+    if(room) localStorage.setItem('mypsn2.room', JSON.stringify({id:room.id,name:room.name}));
+    else localStorage.removeItem('mypsn2.room');
+  }catch(e){}
+  mypsn2RenderRoomBar(room);
+}
+function mypsn2RenderRoomBar(room){
+  const bar=$('#mypsn2-roombanner');
+  if(!bar) return;
+  const cur=room||mypsn2CurrentRoom();
+  if(!cur){ bar.hidden=true; bar.innerHTML=''; return; }
+  const on=mypsn2OnlineId();
+  const members=(room&&room.members)||[];
+  bar.hidden=false;
+  bar.innerHTML=`<span class="rb-dot"></span><span class="rb-title">Room: ${escHtml(cur.name)}</span>`
+    + `<span class="rb-members">${members.length?members.length+' online: '+members.map(escHtml).join(', '):'joined — refresh rooms to see members'}</span>`
+    + (on?`<button class="action warn" onclick="mypsn2LeaveRoom('${cur.id}')">Leave room</button>`:'');
+}
 async function mypsn2Post(path, body){
   const srv=mypsn2Server();
   if(!srv) throw new Error('set the myPSN2 server URL first');
@@ -466,6 +494,7 @@ async function mypsn2CreateRoom(){
   try{
     const j=await mypsn2Post('/mypsn2/rooms',{onlineId:on,name:nm});
     mypsn2Msg('room created: '+j.room.name);
+    mypsn2SetCurrentRoom(j.room);
     await mypsn2LoadRooms();
   }catch(e){ mypsn2Msg('create room failed: '+e.message); }
 }
@@ -478,26 +507,32 @@ async function mypsn2LoadRooms(){
     const j=await r.json().catch(()=>null);
     if(!r.ok||!j||!j.ok) throw new Error((j&&j.error)||('HTTP '+r.status));
     const on=mypsn2OnlineId();
-    if(!j.rooms.length){ el.textContent='Rooms: none yet — create the first one.'; return; }
+    if(!j.rooms.length){ el.textContent='Find a room: none yet — create the first one above.'; mypsn2SetCurrentRoom(null); return; }
+    const curRoom=mypsn2CurrentRoom();
     el.innerHTML=j.rooms.map(rm=>{
       const member=on && rm.members.includes(on);
+      const isCur=curRoom&&curRoom.id===rm.id;
       const btn=member
         ? `<button class="action warn" onclick="mypsn2LeaveRoom('${rm.id}')">Leave</button>`
         : `<button class="action" onclick="mypsn2JoinRoom('${rm.id}')">Join</button>`;
-      return `<div class="row roomrow" style="margin:4px 0"><span><b>${escHtml(rm.name)}</b> — ${rm.members.length} member(s): ${rm.members.map(escHtml).join(', ')}</span> ${btn}</div>`;
+      return `<div class="row roomrow" style="margin:4px 0"><span><b>${escHtml(rm.name)}</b>${isCur?' <span class="pill on">you are here</span>':''} — ${rm.members.length} member(s): ${rm.members.map(escHtml).join(', ')}</span> ${btn}</div>`;
     }).join('');
+    if(curRoom){
+      const found=j.rooms.find(r=>r.id===curRoom.id);
+      if(found) mypsn2RenderRoomBar(found); else mypsn2SetCurrentRoom(null);
+    }
   }catch(e){ el.textContent='rooms failed: '+e.message; }
 }
 async function mypsn2JoinRoom(id){
   const on=mypsn2OnlineId();
   if(!on){ mypsn2Msg('type your online ID first'); return; }
-  try{ await mypsn2Post('/mypsn2/rooms/join',{onlineId:on,roomId:id}); await mypsn2LoadRooms(); }
+  try{ const j=await mypsn2Post('/mypsn2/rooms/join',{onlineId:on,roomId:id}); mypsn2SetCurrentRoom(j.room); await mypsn2LoadRooms(); }
   catch(e){ mypsn2Msg('join failed: '+e.message); }
 }
 async function mypsn2LeaveRoom(id){
   const on=mypsn2OnlineId();
   if(!on){ mypsn2Msg('type your online ID first'); return; }
-  try{ await mypsn2Post('/mypsn2/rooms/leave',{onlineId:on,roomId:id}); await mypsn2LoadRooms(); }
+  try{ await mypsn2Post('/mypsn2/rooms/leave',{onlineId:on,roomId:id}); const cur=mypsn2CurrentRoom(); if(cur&&cur.id===id) mypsn2SetCurrentRoom(null); await mypsn2LoadRooms(); }
   catch(e){ mypsn2Msg('leave failed: '+e.message); }
 }
 (function(){
@@ -505,6 +540,7 @@ async function mypsn2LeaveRoom(id){
     const s=localStorage.getItem('mypsn2.server'); if(s) $('#mypsn2-server').value=s;
     const o=localStorage.getItem('mypsn2.onlineId'); if(o) $('#mypsn2-online').value=o;
   }catch(e){}
+  mypsn2RenderRoomBar();
 })();
 
 loadAccounts();
