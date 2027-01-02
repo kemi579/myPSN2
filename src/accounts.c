@@ -146,7 +146,6 @@ accounts_list_json(void) {
   return buf;
 }
 
-char *
 /* Patch the per-user config.dat username field (offset 0x04, 17 bytes,
    same layout build_config writes). The system user picker reads its list
    from stores like this at boot, not from live GetUserName. */
@@ -179,6 +178,7 @@ sync_slot_names(const char *old_name, const char *new_name) {
 }
 
 
+char *
 accounts_action(const char *action, uint32_t user_id, uint64_t custom_id,
                 int confirm, const char *new_name) {
   char name[24] = {0};
