@@ -29,6 +29,18 @@ on:
         description: "PPSA12345 title ID shared with the Sign In title"
         required: false
         default: ""
+      voice_presence:
+        description: "Build voice presence (0/1, default 0; required for party audio)"
+        required: false
+        default: "0"
+      party_audio:
+        description: "Build party audio driver (0/1, default 0; requires voice_presence=1)"
+        required: false
+        default: "0"
+      party_cave:
+        description: "Use the PartyLink audio-cave probe driver instead of the echo worker (0/1, default 0; requires party_audio=1)"
+        required: false
+        default: "0"
   push:
     branches:
       - main
@@ -56,6 +68,9 @@ jobs:
       MYPSN2_HOST_IP: ${{ inputs.host_ip || vars.MYPSN2_HOST_IP || '192.0.2.100' }}
       MYPSN2_TITLE_ID: ${{ inputs.title_id || vars.MYPSN2_TITLE_ID || 'PPSA93939' }}
       FREEDOM_ALLOW_FW_1440: "1"
+      FREEDOM_VOICE_PRESENCE: ${{ inputs.voice_presence || '0' }}
+      FREEDOM_PARTY_AUDIO: ${{ inputs.party_audio || '0' }}
+      FREEDOM_PARTY_AUDIO_CAVE: ${{ inputs.party_cave || '0' }}
       ZIG_VERSION: "0.13.0"
       PS5_SDK_COMMIT: dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
       LLVM_CONFIG: llvm-config-18
@@ -134,7 +149,7 @@ jobs:
       - name: Upload fw1440 payload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: mypsn2-payload-fw1440-${{ steps.auth.outputs.mode }}-${{ github.sha }}
+          name: mypsn2-payload-fw1440-${{ steps.auth.outputs.mode }}-${{ inputs.party_cave || 'default' }}-${{ github.sha }}
           path: build/payload/build/*.elf
           if-no-files-found: error
           retention-days: 14

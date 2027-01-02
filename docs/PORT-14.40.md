@@ -292,3 +292,46 @@ Hermes heap offset 0x1018000 sites: 4
 Byte-pattern arrays to re-verify: 33
 mutations: 0
 ```
+
+## Party audio cave probe (no-dump path, 2027-01-02)
+
+Rule from the operator: **no more dumps, ever.** Historical 14.40 dumps
+already collected remain valid evidence, but new offset measurement is off
+the table. Party audio therefore takes the symbol-resolved route ported
+from [PartyLink](https://github.com/PXVLOMUSIC/partylink-ps5) (MIT):
+
+- `party_cave/audio_cave.c` — freestanding cave blob (entry at 0, no
+  relocations, no unresolved symbols; enforced at build time) running in
+  `AUDIO_MODE_BRIDGE` inside `ScePartyDaemon`: 48 kHz mono mic/speaker
+  SPSC rings (16384 samples) in a remote `audio_cave_ctx_t`.
+- `party_cave/ps5_pt.c` — ptrace injection primitives (remote mmap via the
+  `HoLVWNanBBc` syscall gadget, RX code pages, int3-trap remote
+  `pthread_create`), pure `dlsym` resolution in the target process.
+- `freedom_voice_party_cave.c` — myPSN2 glue behind the existing
+  `FreedomPartyAudio` seam (256-sample capture grains; stereo playback
+  downmixed to mono). Fail-closed stop: a cave thread that does not report
+  `done` keeps its mappings, the pid stays blocked, and cleanup is retried
+  instead of double-injecting.
+
+Build (opt-in, default off; requires voice presence + party audio):
+
+```sh
+FREEDOM_VOICE_PRESENCE=1 FREEDOM_PARTY_AUDIO=1 FREEDOM_PARTY_AUDIO_CAVE=1 \
+FREEDOM_ALLOW_FW_1440=1 FREEDOM_SKIP_AUTH_DAT=1 \
+  bash tools/console/stage-payload.sh   # or the build-fw1440 workflow
+```
+
+Output artifact: `freedom_community_audiocave_candidate_fw1440_preact.elf`.
+
+Hardware test (light, logs only — no dumps, no scans): inject the cave
+build on the pre-activated user, join a party session on the myPSN2
+server, then check `/data/freedom/voice_presence.log` for
+`party cave: ready=1 … out(h=…) in(h=… rate=…)` on start and
+`party cave: stopped frames=… in_err=… out_err=… underruns=… trims=…` on
+stop. A join chime is emitted by the cave at start (chime_enabled=1) as an
+audible signal. If a line reports attach/injection failure, the ELF falls
+back to no party audio and keeps the rest of the chain working.
+
+Status: **not hardware-tested.** PartyLink itself is confirmed on
+14.00/14.23; its 14.40 offsets were unconfirmed, which is exactly why the
+port resolves every symbol by name at runtime instead of baking addresses.

@@ -9,9 +9,24 @@ typedef struct {
     uint64_t map;
     unsigned grains;
     int running;
+#if defined(FREEDOM_PARTY_AUDIO_CAVE) && FREEDOM_PARTY_AUDIO_CAVE
+    /* PartyLink audio-cave probe state (freedom_voice_party_cave.c).
+     * Remote addresses inside ScePartyDaemon; `map`/grains semantics are
+     * shared with the echo worker so the presence thread is unchanged. */
+    uint64_t cave_ctx;
+    uint64_t cave_code;
+    uint64_t cave_trap;
+    uint64_t cave_ctx_len;
+    uint64_t cave_code_len;
+    uint64_t cave_trap_len;
+    uint32_t mic_rpos;
+    uint32_t spk_wpos;
+#endif
 } FreedomPartyAudio;
 
-/* FW 13.60 only. Uses the verified PartyDaemon worker and current local user. */
+/* Default: FW 13.60 echo worker (freedom_voice_party_audio.c).
+ * With FREEDOM_PARTY_AUDIO_CAVE=1: PartyLink cave in AUDIO_MODE_BRIDGE
+ * (freedom_voice_party_cave.c), symbol-resolved at runtime, no offsets. */
 int freedom_party_audio_start(FreedomPartyAudio *audio, FILE *log);
 /* Returns 1 for a grain, 0 if not ready, -1 for a worker/process error. */
 int freedom_party_audio_capture(FreedomPartyAudio *audio, int16_t grain[256]);
