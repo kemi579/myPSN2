@@ -66,26 +66,34 @@ jobs:
           export LLVM_CONFIG="$(command -v llvm-config-18)"
           source "$PS5_PAYLOAD_SDK/toolchain/prospero.sh"
           echo "::warning::CC=$CC HBROOT=$PS5_HBROOT LLVM_CONFIG=$LLVM_CONFIG"
-          "$CC" --version 2>&1 | head -1 | while IFS= read -r l; do echo "::warning::$l"; done
-          wget -q https://ftp.gnu.org/gnu/libmicrohttpd/libmicrohttpd-1.0.1.tar.gz || exit 1
-          tar xf libmicrohttpd-1.0.1.tar.gz || exit 1
-          cd libmicrohttpd-1.0.1 || exit 1
+          if ! curl -fsSL -o libmicrohttpd-1.0.1.tar.gz https://ftp.gnu.org/gnu/libmicrohttpd/libmicrohttpd-1.0.1.tar.gz; then
+            echo "::error::tarball download failed"
+            exit 1
+          fi
+          tar xf libmicrohttpd-1.0.1.tar.gz || { echo "::error::tar failed"; exit 1; }
+          cd libmicrohttpd-1.0.1 || { echo "::error::cd failed; ls:"; ls | head -20 | while IFS= read -r l; do echo "::error::$l"; done; exit 1; }
           if ! CFLAGS="-O1" ./configure --prefix="$PS5_HBROOT" --host=x86_64 \
               --disable-shared --enable-static --disable-curl --disable-examples > configure.out 2>&1; then
             echo "::error::configure failed; config.log errors:"
-            grep -E "error:|cannot|fatal|Error|exit 77" config.log | tail -25 \
+            grep -E "error:|cannot|fatal|Error|exit 77" config.log | tail -15 \
               | while IFS= read -r l; do echo "::error::$l"; done
             echo "::error::configure.out tail:"
-            tail -15 configure.out | while IFS= read -r l; do echo "::error::$l"; done
+            tail -10 configure.out | while IFS= read -r l; do echo "::error::$l"; done
             exit 1
           fi
           if ! make -j2 install DESTDIR="$PS5_PAYLOAD_SDK/target" > make.out 2>&1; then
             echo "::error::make install failed:"
-            grep -E "error:|Error|undefined" make.out | tail -25 \
+            grep -E "error:|Error|undefined" make.out | tail -15 \
               | while IFS= read -r l; do echo "::error::$l"; done
             exit 1
           fi
-          test -f "$PS5_PAYLOAD_SDK/target/user/homebrew/lib/libmicrohttpd.a"
+          HB="$PS5_PAYLOAD_SDK/target/user/homebrew"
+          echo "::warning::homebrew libs: $(find "$HB" -name 'libmicrohttpd*' | tr '\n' ' ')"
+          if [[ ! -f "$HB/lib/libmicrohttpd.a" ]]; then
+            echo "::error::libmicrohttpd.a missing under $HB/lib:"
+            find "$HB" -maxdepth 3 | head -25 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
 
       - name: Build sqlite3 into the SDK homebrew prefix
         run: |
