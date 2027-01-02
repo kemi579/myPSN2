@@ -1,0 +1,111 @@
+# Build of the MangoScango fork (fork/mangoscango-mypsn2, GPL-3.0 component):
+# the myPSN2-panel edition of PS5 Account Tools. Separate from the Freedom
+# resident build (build-fw1440.yml): different SDK usage (prospero.mk) and
+# two homebrew libraries (libmicrohttpd, sqlite3) that the source-built SDK
+# does not ship, so they are built here into the SDK homebrew prefix:
+#  - libmicrohttpd 1.0.1 via the exact recipe from ps5-payload-dev/websrv
+#    (libmicrohttpd.sh);
+#  - sqlite3 3.46.1 amalgamation with the read-only OMIT profile used by
+#    elf-arsenal for the same Sony app.db APIs.
+name: Build MangoScango myPSN2 fork
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - "arena/**"
+    paths:
+      - "fork/mangoscango-mypsn2/**"
+      - ".github/workflows/build-mangoscango-fork.yml"
+      - "tools/console/build-payload-sdk.sh"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mangofork-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build mangoscango-mypsn2 ELF
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ZIG_VERSION: "0.13.0"
+      PS5_SDK_COMMIT: dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
+      LLVM_CONFIG: llvm-config-18
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            clang-18 lld-18 llvm-18 make tar unzip wget xz-utils file git binutils
+
+      - name: Build the pinned PS5 payload SDK
+        run: |
+          set -euo pipefail
+          bash tools/console/build-payload-sdk.sh \
+            "$RUNNER_TEMP/ps5-payload-sdk" \
+            "$RUNNER_TEMP/ps5-payload-sdk-src" \
+            "$RUNNER_TEMP/ps5-payload-sdk-verify"
+          test -x "$RUNNER_TEMP/ps5-payload-sdk/bin/prospero-clang"
+          echo "PS5_PAYLOAD_SDK=$RUNNER_TEMP/ps5-payload-sdk" >> "$GITHUB_ENV"
+
+      - name: Build libmicrohttpd into the SDK homebrew prefix
+        run: |
+          set -euo pipefail
+          export PS5_PAYLOAD_SDK="$RUNNER_TEMP/ps5-payload-sdk"
+          source "$PS5_PAYLOAD_SDK/toolchain/prospero.sh"
+          wget -q https://ftp.gnu.org/gnu/libmicrohttpd/libmicrohttpd-1.0.1.tar.gz
+          tar xf libmicrohttpd-1.0.1.tar.gz
+          cd libmicrohttpd-1.0.1
+          CFLAGS="-O1" ./configure --prefix="$PS5_HBROOT" --host=x86_64 \
+              --disable-shared --enable-static --disable-curl --disable-examples
+          make -j2 install DESTDIR="$PS5_PAYLOAD_SDK/target"
+          test -f "$PS5_PAYLOAD_SDK/target/user/homebrew/lib/libmicrohttpd.a"
+
+      - name: Build sqlite3 into the SDK homebrew prefix
+        run: |
+          set -euo pipefail
+          export PS5_PAYLOAD_SDK="$RUNNER_TEMP/ps5-payload-sdk"
+          wget -q https://www.sqlite.org/2024/sqlite-amalgamation-3460100.zip
+          unzip -q sqlite-amalgamation-3460100.zip
+          cd sqlite-amalgamation-3460100
+          "$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 \
+            -DSQLITE_THREADSAFE=2 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DQS=0 \
+            -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_LOAD_EXTENSION \
+            -DSQLITE_OMIT_AUTHORIZATION -DSQLITE_OMIT_TRACE \
+            -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_DECLTYPE \
+            -DSQLITE_OMIT_GET_TABLE -DSQLITE_OMIT_INCRBLOB \
+            -DSQLITE_OMIT_TCL_VARIABLE -DSQLITE_OMIT_SHARED_CACHE \
+            -DSQLITE_OMIT_LOCALTIME -DSQLITE_OMIT_UTF16 \
+            -DSQLITE_OMIT_DESERIALIZE -DSQLITE_OMIT_LOOKASIDE \
+            -DSQLITE_OMIT_COMPLETE -DSQLITE_OMIT_AUTOMATIC_INDEX \
+            -DSQLITE_OMIT_CTE -DSQLITE_OMIT_WINDOWFUNC -DSQLITE_OMIT_VACUUM \
+            -c sqlite3.c -o sqlite3.o
+          HB="$PS5_PAYLOAD_SDK/target/user/homebrew"
+          mkdir -p "$HB/lib" "$HB/include"
+          cp sqlite3.h "$HB/include/"
+          ar rcs "$HB/lib/libsqlite3.a" sqlite3.o
+          test -f "$HB/lib/libsqlite3.a"
+
+      - name: Build the fork ELF
+        run: |
+          set -euo pipefail
+          make -C fork/mangoscango-mypsn2 PS5_PAYLOAD_SDK="$RUNNER_TEMP/ps5-payload-sdk"
+          ls -la fork/mangoscango-mypsn2/*.elf
+          file fork/mangoscango-mypsn2/*.elf
+
+      - name: Upload fork ELF artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mangoscango-mypsn2-${{ github.sha }}
+          path: fork/mangoscango-mypsn2/*.elf
+          if-no-files-found: error
+          retention-days: 14

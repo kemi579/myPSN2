@@ -1,7 +1,8 @@
 // myPSN2 product routes mounted on top of the Freedom core dispatcher.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { HttpError, json, readJson } from "../vendor/freedom-network/server/http.mjs";
+import { avatarPng } from "../vendor/freedom-network/server/avatar.mjs";
 
 const WEB_DIR = path.resolve(import.meta.dirname, "../web");
 const STATIC = {
@@ -60,6 +61,66 @@ export function createMyPsnExtension({ config, orgs }) {
     if (pathname === "/mypsn2/discover") {
       if (method !== "GET" && method !== "POST") throw new HttpError(405, "Method not allowed.");
       return send(res, 200, { ok: true, service: "mypsn2", v: 1 });
+    }
+
+    /* Activator-fork endpoints (fork/mangoscango-mypsn2 "myPSN2 link" panel).
+     * Browser-mediated: the fork's web UI runs on a PC/phone and reads these
+     * cross-origin (CORS *; an accountId/avatar is a pairing-grade
+     * identifier, not a credential). The console payload itself never calls
+     * them, and they deliberately do not update lastConsoleIp above. */
+    if (pathname.startsWith("/mypsn2/activator/")) {
+      if (method === "OPTIONS") {
+        res.writeHead(204, {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Max-Age": "86400",
+        });
+        res.end();
+        return true;
+      }
+      if (method !== "GET" && method !== "HEAD") throw new HttpError(405, "Method not allowed.");
+      const aurl = new URL(req.url, "http://localhost");
+      const onlineId = aurl.searchParams.get("onlineId") || "";
+      const user = onlineId
+        ? core.db.prepare("SELECT accountId, onlineId FROM users WHERE onlineId=?").get(onlineId)
+        : null;
+      const corsJson = (status, obj) => {
+        res.writeHead(status, {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-cache",
+          "Access-Control-Allow-Origin": "*",
+        });
+        res.end(method === "HEAD" ? undefined : JSON.stringify(obj));
+        return true;
+      };
+      if (pathname === "/mypsn2/activator/account") {
+        if (!onlineId) return corsJson(400, { ok: false, error: "onlineId is required" });
+        if (!user) return corsJson(404, { ok: false, error: "no such myPSN2 user" });
+        const dec = String(user.accountId);
+        return corsJson(200, {
+          ok: true,
+          onlineId: user.onlineId,
+          accountIdDec: dec,
+          accountIdHex: "0x" + BigInt(dec).toString(16),
+        });
+      }
+      if (pathname === "/mypsn2/activator/avatar") {
+        if (!onlineId) return corsJson(400, { ok: false, error: "onlineId is required" });
+        if (!user) return corsJson(404, { ok: false, error: "no such myPSN2 user" });
+        const file = path.join(config.dataDir, "avatars", `${user.accountId}.png`);
+        if (!existsSync(file)) return corsJson(404, { ok: false, error: "no custom avatar" });
+        const image = avatarPng(config.dataDir, String(user.accountId));
+        res.writeHead(200, {
+          "Content-Type": "image/png",
+          "Content-Length": image.length,
+          "Cache-Control": "no-cache",
+          "Access-Control-Allow-Origin": "*",
+        });
+        res.end(method === "HEAD" ? undefined : image);
+        return true;
+      }
+      return corsJson(404, { ok: false, error: "unknown activator endpoint" });
     }
 
     if (pathname === "/freedom/health" || pathname === "/mypsn/health") {

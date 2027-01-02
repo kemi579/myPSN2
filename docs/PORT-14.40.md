@@ -72,6 +72,12 @@ custom account id равным записи Freedom, пишет `auth.dat`/`conf
 отдаёт `activatorUrl` (`http://<PS5-IP>:6769`) в `/freedom/health`;
 подсказка продублирована в `start-server.bat`. То есть адрес активатора
 всегда ведёт именно на ту консоль, которая только что нашла этот сервер.
+Форк с панелью myPSN2 — в `fork/mangoscango-mypsn2/` (GPL-3.0, отдельный
+компонент, C-код upstream не изменён — только `assets/index.html`),
+собирается workflow `build-mangoscango-fork.yml` в артефакт
+`mangoscango-mypsn2-…`; серверные эндпоинты панели —
+`/mypsn2/activator/account` и `/mypsn2/activator/avatar` в
+`src/extension.mjs`. Граница лицензий — в `fork/mangoscango-mypsn2/NOTICE.md`.
 
 Runtime-host (добавлено 2026-12-31 по требованию «без IP моего ПК»):
 адрес сервера больше не зашивается в билд. Титул placeholder-сборки
