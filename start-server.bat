@@ -30,6 +30,13 @@ echo.
 echo On the PS5: open the "myPSN2 Sign In" app and log in - the server is
 echo found automatically. Press Ctrl+C to stop.
 echo.
+echo Activation step ^(one time, external tool^): after sign-in, inject the
+echo MangoScango ps5-account-tools ELF on the PS5, open http://^<PS5-IP^>:6769/
+echo in a browser and activate the same user there.
+echo This server makes it easy: after the console finds this PC, the exact
+echo activator address appears at http://^<this-PC-IP^>:9443/freedom/health
+echo field "activatorUrl".
+echo.
 
 node src/server.mjs
 pause

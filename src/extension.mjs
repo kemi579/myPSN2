@@ -12,6 +12,23 @@ const STATIC = {
 };
 
 export function createMyPsnExtension({ config, orgs }) {
+  /* Last IP the console itself contacted us from (discovery probe or
+   * console register/login). Lets the server point the operator at the
+   * external activator's web UI on that exact console
+   * (MangoScango/Epinorr step of the pre-activation chain) without anyone
+   * typing the console IP. The activator stays an external tool; this is
+   * only an address hint derived from the console's own connection. */
+  let lastConsoleIp = null;
+  function clientIp(req) {
+    const addr = req.socket?.remoteAddress || "";
+    return addr.startsWith("::ffff:") ? addr.slice("::ffff:".length) : addr;
+  }
+  function activatorUrl() {
+    if (!lastConsoleIp) return null;
+    const host = lastConsoleIp.includes(":") ? `[${lastConsoleIp}]` : lastConsoleIp;
+    return `http://${host}:6769`;
+  }
+
   function session(req, core) {
     const match = /^Bearer ([A-Za-z0-9_-]+)$/i.exec(req.headers.authorization || "");
     const user = match && core.auth.authenticate(match[1]);
@@ -26,6 +43,10 @@ export function createMyPsnExtension({ config, orgs }) {
 
   async function handle(req, res, pathname, core) {
     orgs.attachCore(core.db);
+    if (pathname === "/mypsn2/discover" || pathname.startsWith("/freedom/api/console/")) {
+      const ip = clientIp(req);
+      if (ip) lastConsoleIp = ip;
+    }
     const method = req.method;
     if (pathname === "/" || pathname === "/mypsn") {
       res.writeHead(302, { Location: "/mypsn/" });
@@ -56,6 +77,8 @@ export function createMyPsnExtension({ config, orgs }) {
         accounts,
         online,
         ...orgs.stats(),
+        consoleIp: lastConsoleIp,
+        activatorUrl: activatorUrl(),
       });
     }
 
