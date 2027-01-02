@@ -207,6 +207,9 @@ async function loadAccounts(){
   if(!r.json.accounts.length){ c.innerHTML = `<p class="hint">No local users found — create a PS5 user first.</p>`; return; }
   window.__accts = r.json.accounts;
   c.innerHTML = r.json.accounts.map(acctCard).join('');
+  const onInp=$('#mypsn2-online');
+  if(onInp && !onInp.value && r.json.accounts[0] && /^[A-Za-z0-9_.\-]{1,32}$/.test(r.json.accounts[0].name||''))
+    onInp.value=r.json.accounts[0].name;
   hydrateCandidates();
 }
 async function refreshWithMessage(uid, r){
@@ -443,6 +446,13 @@ async function mypsn2Avatar(){
     }
   }catch(e){ mypsn2Msg('avatar failed: '+e.message); }
 }
+function mypsn2GuardOnlineId(on){
+  if(/^0x[0-9a-f]+$/i.test(on||'')){
+    mypsn2Msg('that looks like your Account ID — type a nickname as the online ID (e.g. your profile name), then press Register on server');
+    return false;
+  }
+  return true;
+}
 function mypsn2CurrentRoom(){
   try{ return JSON.parse(localStorage.getItem('mypsn2.room')||'null'); }catch(e){ return null; }
 }
@@ -481,6 +491,7 @@ async function mypsn2ReportPresence(uid, status){
 async function mypsn2Register(){
   const on=mypsn2OnlineId();
   if(!on){ mypsn2Msg('type an online ID first'); return; }
+  if(!mypsn2GuardOnlineId(on)) return;
   try{
     const j=await mypsn2Post('/mypsn2/register',{onlineId:on});
     mypsn2Msg('registered '+j.onlineId+' — Account ID '+j.accountIdHex+' (dec '+j.accountIdDec+')');
@@ -490,6 +501,7 @@ async function mypsn2CreateRoom(){
   const on=mypsn2OnlineId();
   const nm=($('#mypsn2-room').value||'').trim();
   if(!on){ mypsn2Msg('type your online ID first'); return; }
+  if(!mypsn2GuardOnlineId(on)) return;
   if(!nm){ mypsn2Msg('type a room name first'); return; }
   try{
     const j=await mypsn2Post('/mypsn2/rooms',{onlineId:on,name:nm});
@@ -526,12 +538,14 @@ async function mypsn2LoadRooms(){
 async function mypsn2JoinRoom(id){
   const on=mypsn2OnlineId();
   if(!on){ mypsn2Msg('type your online ID first'); return; }
+  if(!mypsn2GuardOnlineId(on)) return;
   try{ const j=await mypsn2Post('/mypsn2/rooms/join',{onlineId:on,roomId:id}); mypsn2SetCurrentRoom(j.room); await mypsn2LoadRooms(); }
   catch(e){ mypsn2Msg('join failed: '+e.message); }
 }
 async function mypsn2LeaveRoom(id){
   const on=mypsn2OnlineId();
   if(!on){ mypsn2Msg('type your online ID first'); return; }
+  if(!mypsn2GuardOnlineId(on)) return;
   try{ await mypsn2Post('/mypsn2/rooms/leave',{onlineId:on,roomId:id}); const cur=mypsn2CurrentRoom(); if(cur&&cur.id===id) mypsn2SetCurrentRoom(null); await mypsn2LoadRooms(); }
   catch(e){ mypsn2Msg('leave failed: '+e.message); }
 }

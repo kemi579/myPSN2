@@ -57,6 +57,7 @@ button:hover{filter:brightness(1.15)}button.alt{background:#1f6feb}button.warn{b
 var $=function(s){return document.querySelector(s)};
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function onlineId(){return ($('#online').value||'').trim()}
+function looksHex(s){return /^0x[0-9a-f]+$/i.test(s||'')}
 function msg(t){$('#msg').textContent=t}
 try{var saved=localStorage.getItem('mypsn2.onlineId'); if(saved) $('#online').value=saved;}catch(e){}
 async function api(path,body){
@@ -81,8 +82,8 @@ async function loadRooms(){
 }
 async function joinRoom(id){var on=onlineId(); if(!on){msg('type your online ID first');return;} try{await api('/mypsn2/rooms/join',{onlineId:on,roomId:id}); msg('joined'); await loadRooms();}catch(e){msg('join failed: '+e.message)}}
 async function leaveRoom(id){var on=onlineId(); if(!on){msg('type your online ID first');return;} try{await api('/mypsn2/rooms/leave',{onlineId:on,roomId:id}); msg('left'); await loadRooms();}catch(e){msg('leave failed: '+e.message)}}
-$('#reg').onclick=async function(){var on=onlineId(); if(!on){msg('type an online ID first');return;} try{var j=await api('/mypsn2/register',{onlineId:on}); try{localStorage.setItem('mypsn2.onlineId',on)}catch(e){} msg('registered '+j.onlineId+' — Account ID '+j.accountIdHex); await loadRooms();}catch(e){msg('register failed: '+e.message)}};
-$('#create').onclick=async function(){var on=onlineId(); var nm=($('#roomname').value||'').trim(); if(!on){msg('type your online ID first');return;} if(!nm){msg('type a room name');return;} try{var j=await api('/mypsn2/rooms',{onlineId:on,name:nm}); msg('room created: '+j.room.name); await loadRooms();}catch(e){msg('create failed: '+e.message)}};
+$('#reg').onclick=async function(){var on=onlineId(); if(!on){msg('type an online ID first');return;} if(looksHex(on)){msg('that is an Account ID — type a nickname as your online ID');return;} try{var j=await api('/mypsn2/register',{onlineId:on}); try{localStorage.setItem('mypsn2.onlineId',on)}catch(e){} msg('registered '+j.onlineId+' — Account ID '+j.accountIdHex); await loadRooms();}catch(e){msg('register failed: '+e.message)}};
+$('#create').onclick=async function(){var on=onlineId(); var nm=($('#roomname').value||'').trim(); if(!on){msg('type your online ID first');return;} if(looksHex(on)){msg('that is an Account ID — type a nickname as your online ID');return;} if(!nm){msg('type a room name');return;} try{var j=await api('/mypsn2/rooms',{onlineId:on,name:nm}); msg('room created: '+j.room.name); await loadRooms();}catch(e){msg('create failed: '+e.message)}};
 $('#refresh').onclick=loadRooms;
 loadRooms();
 </script></main></body></html>`;
