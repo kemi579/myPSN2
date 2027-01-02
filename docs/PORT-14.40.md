@@ -335,3 +335,6 @@ back to no party audio and keeps the rest of the chain working.
 Status: **not hardware-tested.** PartyLink itself is confirmed on
 14.00/14.23; its 14.40 offsets were unconfirmed, which is exactly why the
 port resolves every symbol by name at runtime instead of baking addresses.
+CI: cave build green on run 53283568380 (artifact
+`mypsn2-payload-fw1440-preactivation-1-3c45ad4…`, 201,525 B); default build
+green on run 53283757825 (133,495 B, unchanged size vs `e082657`).
