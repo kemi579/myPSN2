@@ -19,6 +19,7 @@ typedef struct { int32_t user_id[4]; } login_list_t;
 
 int sceUserServiceGetLoginUserIdList(login_list_t *list);
 int sceUserServiceGetUserName(int32_t user_id, char *name, size_t max_size);
+int sceUserServiceSetUserName(int32_t user_id, const char *name);
 
 
 /* ------------------------------------------------------------------ *
@@ -142,7 +143,7 @@ accounts_list_json(void) {
 
 char *
 accounts_action(const char *action, uint32_t user_id, uint64_t custom_id,
-                int confirm) {
+                int confirm, const char *new_name) {
   char name[24] = {0};
   sceUserServiceGetUserName((int32_t)user_id, name, sizeof(name));
 
@@ -185,6 +186,29 @@ accounts_action(const char *action, uint32_t user_id, uint64_t custom_id,
       snprintf(message, sizeof(message), "deactivated %s", name);
     } else {
       snprintf(message, sizeof(message), "deactivate failed");
+    }
+    npsignin_status(user_id, name, &st);
+  } else if(!strcmp(action, "setname")) {
+    if(!new_name || !*new_name) {
+      snprintf(message, sizeof(message), "missing name");
+    } else {
+      size_t len = strlen(new_name);
+      int valid = len >= 1 && len < sizeof(name);
+      for(size_t i = 0; valid && i < len; i++)
+        if((unsigned char)new_name[i] < 0x20 || new_name[i] == '"') valid = 0;
+      if(!valid) {
+        snprintf(message, sizeof(message), "name must be 1-23 printable characters");
+      } else if(sceUserServiceSetUserName((int32_t)user_id, new_name) == 0) {
+        /* Keep the activation slot findable under the new name. */
+        int slot = slot_for_name(name);
+        if(slot > 0) (void)offact_set_name(slot, new_name);
+        sceUserServiceGetUserName((int32_t)user_id, name, sizeof(name));
+        ok = 1;
+        snprintf(message, sizeof(message),
+                 "renamed to %s — sign out/in to refresh NP state", name);
+      } else {
+        snprintf(message, sizeof(message), "rename failed");
+      }
     }
     npsignin_status(user_id, name, &st);
   } else if(!strcmp(action, "signin")) {

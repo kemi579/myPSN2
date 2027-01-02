@@ -1,0 +1,14 @@
+{
+  "name": "mypsn2-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency myPSN2 server built for the MangoScango fork (rooms, presence, activator account IDs)",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

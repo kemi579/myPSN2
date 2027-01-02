@@ -140,7 +140,7 @@ accounts_endpoint(struct MHD_Connection *conn, const char *url) {
     return serve_json_text(conn, MHD_HTTP_OK, body, strlen(body), 1);
   }
 
-  /* /api/accounts/<action>?user=<id>[&accountId=<hex>][&confirm=1] */
+  /* /api/accounts/<action>?user=<id>[&accountId=<hex>][&confirm=1][&name=...] */
   if(!strncmp(url, "/api/accounts/", 14)) {
     const char *action = url + 14;
     const char *user = MHD_lookup_connection_value(conn,
@@ -157,8 +157,10 @@ accounts_endpoint(struct MHD_Connection *conn, const char *url) {
       custom_id = (uint64_t)strtoull(aid, NULL, 0);
     const char *confirm = MHD_lookup_connection_value(conn,
                           MHD_GET_ARGUMENT_KIND, "confirm");
+    const char *req_name = MHD_lookup_connection_value(conn,
+                          MHD_GET_ARGUMENT_KIND, "name");
     char *body = accounts_action(action, uid, custom_id,
-                                 confirm && !strcmp(confirm, "1"));
+                                 confirm && !strcmp(confirm, "1"), req_name);
     if(!body) return MHD_NO;
     return serve_json_text(conn, MHD_HTTP_OK, body, strlen(body), 1);
   }

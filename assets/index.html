@@ -82,7 +82,14 @@
       <input type="text" id="mypsn2-online" placeholder="Freedom online ID" style="width:180px">
       <button class="action alt" onclick="mypsn2Check()">Check server</button>
       <button class="action" onclick="mypsn2Avatar()">Avatar from myPSN2</button>
+      <button class="action ghost" onclick="mypsn2Register()">Register on server</button>
     </div>
+    <div class="row">
+      <input type="text" id="mypsn2-room" placeholder="Room name" style="width:180px">
+      <button class="action" onclick="mypsn2CreateRoom()">Create room</button>
+      <button class="action ghost" onclick="mypsn2LoadRooms()">Refresh rooms</button>
+    </div>
+    <div id="mypsn2-rooms" class="hint">Rooms: not loaded yet.</div>
     <div class="msg" id="mypsn2-status"></div>
   </section>
 
@@ -159,8 +166,12 @@ function acctCard(a){
     </div>
     <div class="badges">
       ${badge(a.activated,'activated','not activated')}
-      ${a.activated ? badge(a.signedIn,'signed in','signed out')
+      ${a.activated ? `<span class="pill ${a.signedIn?'on':'off'}" style="cursor:pointer" title="Toggle online status" onclick="toggleStatus(${a.userId})">${a.signedIn?'● online':'○ offline'}</span>`
                     : '<span class="pill dim">sign-in n/a</span>'}
+    </div>
+    <div class="row" style="margin:4px 0 8px">
+      <input type="text" id="name-${a.userId}" value="${escHtml(a.name||'')}" maxlength="23" style="width:180px" placeholder="Profile name">
+      <button class="action ghost" onclick="acctRename(${a.userId})">Change name</button>
     </div>
     ${ids}
     <div>${acts.join('')}</div>
@@ -181,6 +192,19 @@ async function refreshWithMessage(uid, r){
   await loadAccounts();
   const m2 = $('#msg-'+uid); if(m2) m2.textContent = msg;
 }
+function toggleStatus(uid){
+  const acct=(window.__accts||[]).find(a=>a.userId===uid);
+  acctAction(uid, acct && acct.signedIn ? 'signout' : 'signin');
+}
+async function acctRename(uid){
+  const inp=document.querySelector('#name-'+uid);
+  const m=$('#msg-'+uid);
+  const val=inp?inp.value.trim():'';
+  if(!val){ if(m) m.textContent='type a new name first'; return; }
+  if(m) m.textContent='renaming…';
+  const r=await jget('/api/accounts/setname?user='+uid+'&name='+encodeURIComponent(val));
+  await refreshWithMessage(uid, r);
+}
 async function acctAction(uid, action, confirmed){
   const m = $('#msg-'+uid); if(m) m.textContent = 'working…';
   let url = '/api/accounts/'+action+'?user='+uid;
@@ -191,6 +215,8 @@ async function acctAction(uid, action, confirmed){
     showDeactivateModal(uid, r.json.content || {});
     return;
   }
+  if((action==='signin'||action==='signout') && r.json && r.json.ok)
+    mypsn2ReportPresence(uid, action==='signin' ? 'online' : 'offline');
   await refreshWithMessage(uid, r);
 }
 async function acctActivate(uid){
@@ -394,6 +420,69 @@ async function mypsn2Avatar(){
       mypsn2Msg('avatar upload failed (HTTP '+up.status+')');
     }
   }catch(e){ mypsn2Msg('avatar failed: '+e.message); }
+}
+async function mypsn2Post(path, body){
+  const srv=mypsn2Server();
+  if(!srv) throw new Error('set the myPSN2 server URL first');
+  const r=await fetch(srv+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>null);
+  if(!r.ok||!j||!j.ok) throw new Error((j&&j.error)||('HTTP '+r.status));
+  return j;
+}
+async function mypsn2ReportPresence(uid, status){
+  const on=mypsn2OnlineId();
+  if(!on) return;
+  try{ await mypsn2Post('/mypsn2/presence',{onlineId:on,status}); }catch(e){}
+}
+async function mypsn2Register(){
+  const on=mypsn2OnlineId();
+  if(!on){ mypsn2Msg('type an online ID first'); return; }
+  try{
+    const j=await mypsn2Post('/mypsn2/register',{onlineId:on});
+    mypsn2Msg('registered '+j.onlineId+' — Account ID '+j.accountIdHex+' (dec '+j.accountIdDec+')');
+  }catch(e){ mypsn2Msg('register failed: '+e.message); }
+}
+async function mypsn2CreateRoom(){
+  const on=mypsn2OnlineId();
+  const nm=($('#mypsn2-room').value||'').trim();
+  if(!on){ mypsn2Msg('type your online ID first'); return; }
+  if(!nm){ mypsn2Msg('type a room name first'); return; }
+  try{
+    const j=await mypsn2Post('/mypsn2/rooms',{onlineId:on,name:nm});
+    mypsn2Msg('room created: '+j.room.name);
+    await mypsn2LoadRooms();
+  }catch(e){ mypsn2Msg('create room failed: '+e.message); }
+}
+async function mypsn2LoadRooms(){
+  const srv=mypsn2Server();
+  const el=$('#mypsn2-rooms');
+  if(!srv){ mypsn2Msg('set the myPSN2 server URL first'); return; }
+  try{
+    const r=await fetch(srv+'/mypsn2/rooms');
+    const j=await r.json().catch(()=>null);
+    if(!r.ok||!j||!j.ok) throw new Error((j&&j.error)||('HTTP '+r.status));
+    const on=mypsn2OnlineId();
+    if(!j.rooms.length){ el.textContent='Rooms: none yet — create the first one.'; return; }
+    el.innerHTML=j.rooms.map(rm=>{
+      const member=on && rm.members.includes(on);
+      const btn=member
+        ? `<button class="action warn" onclick="mypsn2LeaveRoom('${rm.id}')">Leave</button>`
+        : `<button class="action" onclick="mypsn2JoinRoom('${rm.id}')">Join</button>`;
+      return `<div class="row" style="margin:4px 0"><span><b>${escHtml(rm.name)}</b> — ${rm.members.length} member(s): ${rm.members.map(escHtml).join(', ')}</span> ${btn}</div>`;
+    }).join('');
+  }catch(e){ el.textContent='rooms failed: '+e.message; }
+}
+async function mypsn2JoinRoom(id){
+  const on=mypsn2OnlineId();
+  if(!on){ mypsn2Msg('type your online ID first'); return; }
+  try{ await mypsn2Post('/mypsn2/rooms/join',{onlineId:on,roomId:id}); await mypsn2LoadRooms(); }
+  catch(e){ mypsn2Msg('join failed: '+e.message); }
+}
+async function mypsn2LeaveRoom(id){
+  const on=mypsn2OnlineId();
+  if(!on){ mypsn2Msg('type your online ID first'); return; }
+  try{ await mypsn2Post('/mypsn2/rooms/leave',{onlineId:on,roomId:id}); await mypsn2LoadRooms(); }
+  catch(e){ mypsn2Msg('leave failed: '+e.message); }
 }
 (function(){
   try{

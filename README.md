@@ -75,3 +75,14 @@ builds this directory and uploads the ELF as an artifact.
 Upstream Remote Play note still applies: if PSN access is not blocked, the
 OS may notice the fake sign-in and lock settings; block PSN (e.g. nanoDNS)
 or rely on the Freedom resident’s host sweep after injection.
+
+## Companion server
+
+[`server/`](server/) is the myPSN2 server built from scratch for this fork
+(zero dependencies, Node >= 22.5): account registration (persistent Account
+IDs for the panel's activator), presence, and rooms. Run it on the PC that
+hosts the LAN and point the panel at it:
+
+```sh
+node server/server.mjs   # http://<pc-ip>:9443 (server/start-server.bat on Windows)
+```
