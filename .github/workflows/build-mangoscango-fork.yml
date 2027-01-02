@@ -59,15 +59,29 @@ jobs:
 
       - name: Build libmicrohttpd into the SDK homebrew prefix
         run: |
-          set -euo pipefail
+          set -uo pipefail
           export PS5_PAYLOAD_SDK="$RUNNER_TEMP/ps5-payload-sdk"
           source "$PS5_PAYLOAD_SDK/toolchain/prospero.sh"
-          wget -q https://ftp.gnu.org/gnu/libmicrohttpd/libmicrohttpd-1.0.1.tar.gz
-          tar xf libmicrohttpd-1.0.1.tar.gz
-          cd libmicrohttpd-1.0.1
-          CFLAGS="-O1" ./configure --prefix="$PS5_HBROOT" --host=x86_64 \
-              --disable-shared --enable-static --disable-curl --disable-examples
-          make -j2 install DESTDIR="$PS5_PAYLOAD_SDK/target"
+          echo "::warning::CC=$CC HBROOT=$PS5_HBROOT"
+          "$CC" --version 2>&1 | head -1 | while IFS= read -r l; do echo "::warning::$l"; done
+          wget -q https://ftp.gnu.org/gnu/libmicrohttpd/libmicrohttpd-1.0.1.tar.gz || exit 1
+          tar xf libmicrohttpd-1.0.1.tar.gz || exit 1
+          cd libmicrohttpd-1.0.1 || exit 1
+          if ! CFLAGS="-O1" ./configure --prefix="$PS5_HBROOT" --host=x86_64 \
+              --disable-shared --enable-static --disable-curl --disable-examples > configure.out 2>&1; then
+            echo "::error::configure failed; config.log errors:"
+            grep -E "error:|cannot|fatal|Error|exit 77" config.log | tail -25 \
+              | while IFS= read -r l; do echo "::error::$l"; done
+            echo "::error::configure.out tail:"
+            tail -15 configure.out | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
+          if ! make -j2 install DESTDIR="$PS5_PAYLOAD_SDK/target" > make.out 2>&1; then
+            echo "::error::make install failed:"
+            grep -E "error:|Error|undefined" make.out | tail -25 \
+              | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
           test -f "$PS5_PAYLOAD_SDK/target/user/homebrew/lib/libmicrohttpd.a"
 
       - name: Build sqlite3 into the SDK homebrew prefix
