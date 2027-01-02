@@ -1,6 +1,6 @@
 # NOTICE — licensing boundary
 
-This directory (`real/`) is a fork of
+This repository root is a fork of
 **MangoScango/ps5-account-tools** <https://github.com/MangoScango/ps5-account-tools>,
 Copyright (c) MangoScango and contributors, licensed under the
 **GNU General Public License v3.0** (full text in `LICENSE`).

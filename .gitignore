@@ -20,3 +20,5 @@ auth_dat.private.h
 # Read-only console dumps from tools/switch-user (see docs/PORT-14.40.md).
 /dumps/
 rnps140-report.json
+# MangoScango fork build output
+mangoscango-mypsn2.elf

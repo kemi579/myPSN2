@@ -1,148 +1,77 @@
-# myPSN2
+# PS5 Account Tools — myPSN2 fork
 
-**Своя независимая сеть для взломанной PS5**: собственная база аккаунтов, профили, друзья,
-presence, команды, голос и серверы для организаций/корпораций. Родной интерфейс консоли работает
-через совместимый слой, но это **не эмуляция и не обход серверов Sony** — отдельная сеть со
-своими данными и авторизацией.
+**Clean slate (2027-01-02):** this repository root *is* the MangoScango
+myPSN2 fork (Makefile/src/assets at the top level) — the component we keep
+extending. Everything else was removed from this branch; the legacy
+server/resident tree survives only in git history (commit `4c37460` and
+parents) until it is brought back.
 
-## Что внутри
+A fork of [MangoScango/ps5-account-tools](https://github.com/MangoScango/ps5-account-tools)
+(GPL-3.0, see `LICENSE` — this component is licensed under GPL-3.0 as a whole;
+see `NOTICE.md` for the boundary with the rest of this repository).
 
-```
-src/                       → product-слой myPSN2 (точка входа, панель, API организаций)
-web/                       → веб-панель сети (/mypsn/)
-vendor/freedom-network/    → импортированная база Freedom Network (356 файлов, почти без изменений)
-docs/ARCHITECTURE.md       → разбор архитектуры, что брать/переписывать, план корпоративных узлов
-docs/QUICKSTART.md         → запуск, первые API-вызовы, проверки
-docs/CONSOLE.md            → eboot.bin, resident ELF и сборка через GitHub Actions
-docs/SWITCH-USER.md        → своё меню через Switch User вместо Sony: цель, причины чёрного экрана, план
-docs/PORT-14.40.md         → порт связки Freedom (сервер + титул + резидент) на прошивку 14.40: классификация патчей, перемерка по дампам, fail-closed каркас
-docs/SESSION-2026-12-30.md → отчёт о сессии: анализ, инструменты этапов 1–2, дампы 14.40, следующий шаг на консоли
-tools/console/             → генерация ассетов, branding и staging консольных артефактов
-tools/switch-user/         → инструменты этапов 1–2 для меню через Switch User на PS5 14.40 (read-only префлайт, скан Sony-хостов, дамп модулей, офлайн-гейт бандла, аудит прошивочных зависимостей резидента)
-.github/workflows/         → backend, native title и payload CI
-test/                      → интеграционные тесты myPSN2
-scripts/verify-vendor.py   → проверка целостности импортированной базы
-```
+Everything upstream works unchanged: offline activation, NP fake sign-in/out,
+account-id display (hex / Chiaki base64 / pxplay decimal), avatar upload.
+Confirmed by the operator on firmware 14.40 (activation, signed-in badges,
+avatar applied, fake sign-in survives reboot).
 
-## Запуск
+## myPSN2 additions (this fork only, `assets/index.html`)
 
-```sh
-npm install
-npm start
-# Панель:     http://localhost:9443/mypsn/
-# Компаньон:  http://localhost:9443/freedom/
-# Health:     http://localhost:9443/mypsn/health
-```
+The web UI gains a **“myPSN2 link”** panel. It does not add any console-side
+network client: the browser you open the UI in talks to your myPSN2 server
+on the LAN, and the payload only receives the resulting values through its
+existing APIs.
 
-**Домашний запуск без IP (Windows):** просто запусти `start-server.bat` в
-корне репозитория и держи окно открытым. Консоль найдёт сервер сама:
-титул Sign In при логине перебирает `192.168.0.2–254:9443`
-(проба `/mypsn2/discover`), записывает найденный адрес в `account.cfg`,
-и резидент берёт сервер оттуда (`http://IP:9443`) при каждом старте —
-никаких IP нигде вводить и пересобирать не нужно. Порядок на консоли:
-титул → вход/создание аккаунта → AIO-Activator (Epinorr) или MangoScango ps5-account-tools на том же
-пользователе → unified ELF из Actions (артефакт `…-preactivation-…`) →
-ребут → тот же ELF резидентом. Для VPS позже собирается тот же титул и
-тот же ELF с доменом (`MYPSN2_HOST`): тогда адрес берётся из сборки,
-discovery не запускается (см. `docs/PORT-14.40.md`).
+- **Server URL + online ID fields** (persisted in `localStorage`).
+  Server URL is your PC running myPSN2, e.g. `http://192.168.0.10:9443`
+  (printed by `start-server.bat` in this repo).
+- **Check server** — `GET /freedom/health`; shows network name, account
+  count and the `activatorUrl` hint the server derived from the console’s
+  own connection.
+- **Use Freedom ID / Compare Freedom ID** (per account card) —
+  `GET /mypsn2/activator/account?onlineId=…` returns the Account ID the
+  myPSN2 server issued that online ID at sign-in. On a not-activated
+  account it fills the existing *Custom Account ID* field; on an activated
+  account it compares and tells you whether the console ID already matches.
+  Activation itself is the upstream flow with that ID
+  (`/api/accounts/activate?accountId=…`).
+- **Avatar from myPSN2** — downloads the profile avatar image from
+  `GET /mypsn2/activator/avatar?onlineId=…` and pushes it through the
+  upstream upload + apply endpoints, so the console avatar matches the
+  myPSN2 profile.
 
-## Проверки
+No C sources were changed for these additions; only `assets/index.html`
+(UI/JS) and the output binary name in the `Makefile`
+(`mangoscango-mypsn2.elf`).
 
-```sh
-npm test             # 23 теста myPSN2 + 83 теста ядра Freedom (1 fixture пропущен upstream)
-npm run check:vendor # 0 неподтверждённых изменений в vendor/freedom-network
-```
+## Build
 
-## Состояние
-
-Работает серверная часть: аккаунты, сессии, инвайты, друзья/заявки, presence, нативный
-совместимый слой (`/np/*`, `/api/*`), команды, WSS-голосовой релей FV01, сохранения,
-компаньон, TV-интерфейс, веб-панель myPSN2, организации и реестр корпоративных узлов.
-Исследовательский трек своего меню через Switch User под PS5 14.40: инструменты этапов 1–2 готовы
-и покрыты тестами, запуск на железе — следующий шаг (см. раздел «Что мы сделали в сессии 2026-12-30» ниже).
-
-Нативный тайтл теперь собирается через `tools/console/stage-title.sh`: myPSN2 генерирует
-собственные иконку, экраны входа и шрифтовой атлас, а GitHub Actions собирает `eboot.bin`
-и `.ffpfsc`. Для resident ELF по-прежнему нужен приватный `auth_dat.private.h`, удалённый
-upstream из публичного снимка; workflow не подменяет его выдуманными байтами. Двухконсольный
-голос, нативные cloud-saves из Settings и чистая установка на консоль требуют дополнительной
-проверки на железе. Подробности — в [docs/CONSOLE.md](docs/CONSOLE.md) и `docs/ARCHITECTURE.md`.
-
-## Порт на 14.40: что мы будем делать, что делаем сейчас, что я делаю сейчас
-
-### Что мы будем делать
-
-Повторяем схему upstream (GronedWaffel/freedom-network) на прошивке **14.40**:
-свой сервер под капотом + титул Freedom Sign In (аккаунт создаётся на своём
-сервере) + резидент-ELF, который патчит **данные** родной оболочки (хостнеймы
-Sony → свой сервер, signed-in/accountId/onlineId/токены в `libSceNpManager`,
-TLS). Sony-экраны не перерисовываем и не копируем — они остаются родными,
-работает от наших данных. Параллельно идёт Switch User-трек (своё меню вместо
-Sony Add User, см. таблицу этапов ниже) — он переиспользует тот же резидент
-и handoff, поэтому порт резидента на 14.40 нужен в обоих путях. Порядок и
-критерии готовности — в [docs/PORT-14.40.md](docs/PORT-14.40.md).
-
-### Что мы делаем сейчас
-
-- **Сервер и титул готовы** и от прошивки не зависят: сервер в репозитории,
-  титул собирается нашим CI со своими ассетами.
-- **Резидент: сделан порт-каркас.** Все четыре прошивочных гарда сборки
-  (`freedom.c`, `freedom_community.c`, `freedom-signin.c`, `freedom_setup.c`)
-  сведены в общий гейт `freedom_fw.h`. По умолчанию поведение как у upstream —
-  только 13.60. Сборка с `FREEDOM_ALLOW_FW_1440=1` дополнительно стартует на
-  14.40, но там резидент пропускает не перемеренные классы (Hermes heap-хосты,
-  party error-return workaround) и пишет об этом в лог; остальные классы
-  самопроверяются и при несовпадении ничего не пишут.
-- **Аудит зависимостей**: `tools/switch-user/fw1440_audit.py` печатает все
-  `0x1360`-гарды и классификацию 23 патч-функций резидента (symbolic /
-  exact-string / exact-bytes / offset-layout). Покрыто тестами.
-- **Ждём железо**: дампы модулей 14.40 со своей консоли (без них паттерны
-  перемерять неоткуда) и локальный `auth_dat.private.h` — без него unified
-  ELF не собирается ни под одну прошивку (прежний блокер upstream).
-
-### Что я делаю сейчас
-
-1. ✅ Аудит всех 13.60-зависимостей резидента и классификация патчей по классам.
-2. ✅ Общий прошивочный гейт + флаг экспериментальной 14.40-сборки (fail-closed,
-   по умолчанию выключен), аудит-инструмент, тесты, этот раздел README.
-3. ⏳ Как только приедут дампы с консоли: сверяю по классам symbolic → строки →
-   TLS-байты → party → Hermes-offset, обновляю константы, снимаю гейты по одному.
-4. ⏳ Собираю `*_fw1440.elf` кандидат и проверяем на железе по логу резидента:
-   титул логинит → ELF импортирует → после ребута Друзья/профиль/presence
-   работают от нашего сервера, чёрного экрана нет.
-
-## Что мы сделали в сессии 2026-12-30
-
-Полный отчёт — [docs/SESSION-2026-12-30.md](docs/SESSION-2026-12-30.md), разбор цели — [docs/SWITCH-USER.md](docs/SWITCH-USER.md). Коротко:
-
-- **Цель уточнена до конкретного сценария:** пользователь жмёт **Switch User / Add User** и вместо соневского экрана видит своё меню myPSN2, создаёт аккаунт на своём сервере, а профиль в консоли выглядит как PSN. Целевая прошивка — **14.40**; прежний чёрный экран сразу после инжекта ELF разобран по причинам (payload-ELF экран рисовать не умеет, а записи в живую ShellUI по офсетам 13.60 её роняют).
-- **Добавлены read-only инструменты `tools/switch-user/`** — в консоль они ничего не пишут, поэтому чёрный экран от них получить нельзя:
-  - `rnps_preflight.py` — съёмка консоли через ps5debug (процессы, карты, точки `libSceRnpsBundle`), плюс `--scan-hosts` (поиск Sony-хост-строк в модулях ShellCore/ShellUI) и `--dump-module` (дамп модуля в файлы на ПК с SHA-256-манифестом, без перезаписи);
-  - `bundle_check.py` — офлайн-проверка извлечённого Hermes-бандла NPXS40009, fail-closed: непроверенный бандл никогда не получает PASS.
-- **Разобран вариант «PS5 думает, что она на серверах Sony»:** для готовых меню (друзья/профили/пати) это уже работает через резидент — sweep хостнеймов, TLS-патчи и фейковый signed-in в `libSceNpManager`. Для самого **создания** аккаунта одного редиректа мало: форма живёт в локальном апплете, а соневский протокол создания у нас не реализован и не снят (цепочка по шагам — раздел 10 в SWITCH-USER.md).
-- **Дампы под 14.40:** готовых `NPXS40009.hbc`/дампов модулей в открытом интернете не нашлось — есть инструменты снятия со своей консоли (форк ps5debug-NG под 14.40, PS5 Memory Dumper, ps5-dev-dumper ≥ 1.0.2). Ссылки и команды — раздел 11 в SWITCH-USER.md.
-- **Тесты:** +8 тестов switch-user (фейковый ps5debug-сервер доказывает, что инструменты шлют только read-only запросы), итого **21 тест myPSN2** на момент сессии (после порт-каркаса 14.40 — 23).
-
-### План меню авторизации (Switch User) — по этапам
-
-Целевой флоу: **Switch User → наше меню** (Create account / Sign in / Create a local user — соневская кнопка сохраняется как страховка) → `POST /freedom/api/console/register|login` на свой сервер (эндпоинт уже готов в ядре) → резидент импортирует креды юзера и активирует → после ребута родные меню работают от myPSN2-аккаунта. Подробно — [docs/SWITCH-USER.md](docs/SWITCH-USER.md), раздел 5.
-
-| Этап | Что делаем | Статус |
-|---|---|---|
-| 0. Диагностика | Прошивка, момент чёрного экрана, логи с консоли | ✅ Записано: **14.40**, чёрный экран сразу после инжекта ELF; логи ещё нужны с консоли |
-| 1. Только чтение | Съёмка процессов/карт/точек `libSceRnpsBundle`, скан Sony-хостов, дампы модулей — без записи в ShellUI | ✅ Прогон на железе 14.40 сделан: обзор+скан работают, `libSceRnpsBundle` найден, Sony-шаблоны на месте, три модуля сняты дампами, файлы переданы и сверены по SHA-256, перемерка по классам выполнена (детали — SWITCH-USER.md §13 и PORT-14.40.md); осталось: hardware-проба собранного 14.40-кандидата (Actions собирает его в compile-check без секрета; настоящий — с секретом `auth_dat` или локально), хип SceRNPSApp с открытым Add User, рантайм-проба экспортов (опционально — перепрогон скана по ShellCore с большим бюджетом) |
-| 2. Бандл офлайн | Извлечь расшифрованный `NPXS40009.hbc` с 14.40, проверить гейтом, собрать офлайн-патч нашей формы (`canSubmit=false`, локальный фолбэк работает) | 🔶 Гейт готов (`bundle_check.py`); самого бандла 14.40 пока нет — нужен extract со своей консоли |
-| 3. Handoff | Форма передаёт `{accountId, onlineId, npToken}` без пароля → резидент пишет `account.cfg` юзера и переиспользует активацию | ⏳ Не начат; прототип формы есть в `vendor/.../client-rnps/`, но не привязан к хосту |
-| 4. Guarded-установка | Патч Hermes-бандла в ShellUI только при точном совпадении прошивки+SHA-256: бэкап, readback, kill-switch, кнопка локального юзера всегда жива | ⏳ Не начат — специально последним: цена ошибки — снова чёрный экран |
-| Параллельно | Рабочий путь без Switch User: тайтл Sign In создаёт акк на сервере → ELF импортирует → ребут → резидент | Есть в upstream/CI; порт-каркас под 14.40 готов (гейт `freedom_fw.h`, флаг `FREEDOM_ALLOW_FW_1440`, аудит — см. [docs/PORT-14.40.md](docs/PORT-14.40.md)); осталось перемерить паттерны по дампам консоли и собрать с локальным `auth_dat.private.h` |
-
-Следующий шаг — прогон на реальной консоли 14.40 (нужен ps5debug-NG на TCP 744, экран Add User открыт):
+Uses the pinned PS5 payload SDK (`dfcd88c5…`, same as the rest of myPSN2).
+The fork links `libmicrohttpd` and `sqlite3` from the SDK homebrew prefix;
+the source-built SDK does not ship them, so they are built first (CI does
+exactly this — see the workflow): libmicrohttpd 1.0.1 via the
+ps5-payload-dev/websrv `libmicrohttpd.sh` recipe, sqlite3 3.46.1
+amalgamation with the elf-arsenal read-only OMIT profile.
 
 ```sh
-python3 tools/switch-user/rnps_preflight.py <PS5_HOST> --firmware 14.40 --scan-hosts --out rnps140-report.json
-python3 tools/switch-user/rnps_preflight.py <PS5_HOST> --firmware 14.40 \
-    --dump-module libSceRnpsBundle.sprx --dump-process SceShellUI --dump-dir ./dumps/rnpsbundle-1440
+PS5_PAYLOAD_SDK=/path/to/sdk make
+# -> ./mangoscango-mypsn2.elf
 ```
 
-Лицензии и авторство компонентов сохранены в `vendor/freedom-network/` (`client-native/LICENSE`,
-`NOTICE.md`, `SOURCE-MANIFEST.sha256`).
+CI: `.github/workflows/build-mangoscango-fork.yml` in this repo
+builds this directory and uploads the ELF as an artifact.
+
+## Use in the myPSN2 chain
+
+1. Inject this ELF (replaces stock `ps5-account-tools-v1.4.elf`).
+2. Open `http://<PS5-IP>:6769/` in a PC/phone browser.
+3. In the myPSN2 panel: server URL = your PC (`http://<PC-IP>:9443`),
+   online ID = the name you signed in with in the myPSN2 Sign In title.
+4. **Check server** → “Use Freedom ID” on the target account → **Activate**
+   → **Sign in**.
+5. Reboot, inject the preactivation Freedom ELF, reboot again into the
+   resident (see `docs/PORT-14.40.md` in this repo).
+
+Upstream Remote Play note still applies: if PSN access is not blocked, the
+OS may notice the fake sign-in and lock settings; block PSN (e.g. nanoDNS)
+or rely on the Freedom resident’s host sweep after injection.
