@@ -31,10 +31,23 @@ with `PORT` (default 9443).
 | `POST /mypsn2/rooms {onlineId,name}` | create a room; creator joins and goes online |
 | `GET /mypsn2/rooms` | list rooms + members |
 | `POST /mypsn2/rooms/join\|leave {onlineId,roomId}` | membership |
+| `POST /mypsn2/friends/request {onlineId,to}` | send a friend request (pending) |
+| `POST /mypsn2/friends/accept {onlineId,from}` | accept a pending request |
+| `POST /mypsn2/friends/remove {onlineId,other}` | remove/cancel/decline |
+| `GET /mypsn2/friends?onlineId=` | friends + pending, with presence and current room |
+| `POST /mypsn2/messages {onlineId,to,body}` | DM (accepted friends only, max 500 chars) |
+| `POST /mypsn2/messages {onlineId,to,kind:"invite",roomId}` | party invite to a room |
+| `GET /mypsn2/messages?onlineId=&with=` | thread (marks incoming read) |
+| `GET /mypsn2/messages/inbox?onlineId=` | conversation summaries + unread counts |
+| `GET /mypsn2/messages/unread?onlineId=` | total unread count |
 
 All responses carry `Access-Control-Allow-Origin: *` because the caller is
 the fork's browser UI on `:6770`. Users and rooms persist in SQLite.
 `GET /` is the site page: register, create a room, and find/join rooms from
-the browser — the same rooms the PS5 panel (`:6770`) lists. Next steps, little by little: persistent rooms, then a voice/star
+the browser — the same rooms the PS5 panel (`:6770`) lists. Friends, DMs and party invites sit on top of rooms and are exposed in
+both the fork panel (`../assets/index.html`) and the site page above. Note:
+the official PS5 Friends/Parties/Messages panels talk to real PSN servers
+and cannot load on an offline-activated console — these endpoints are the
+replacement social layer. Next steps, little by little: a voice/star
 protocol carried by the ELF in `../src/` — every step proven on hardware via
 logs only, no dumps.

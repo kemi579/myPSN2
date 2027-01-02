@@ -116,4 +116,52 @@ test("site page serves rooms UI at /", async () => {
   const html = await res.text();
   assert.match(html, /Find a room/);
   assert.match(html, /Create room/);
+  assert.match(html, /Friends/);
+});
+
+test("friends + messages + invites flow", async () => {
+  await req("POST", "/mypsn2/register", { onlineId: "Alice" });
+  await req("POST", "/mypsn2/register", { onlineId: "Bob" });
+
+  const self = await req("POST", "/mypsn2/friends/request", { onlineId: "Alice", to: "Alice" });
+  assert.equal(self.status, 400);
+  const ghost = await req("POST", "/mypsn2/friends/request", { onlineId: "Alice", to: "Nobody" });
+  assert.equal(ghost.status, 404);
+
+  const sent = await req("POST", "/mypsn2/friends/request", { onlineId: "Alice", to: "Bob" });
+  assert.equal(sent.status, 201);
+  const bobList = await req("GET", "/mypsn2/friends?onlineId=Bob");
+  assert.equal(bobList.json.friends[0].onlineId, "Alice");
+  assert.equal(bobList.json.friends[0].direction, "incoming");
+  assert.equal(bobList.json.friends[0].state, "pending");
+
+  const blocked = await req("POST", "/mypsn2/messages", { onlineId: "Alice", to: "Bob", body: "hi" });
+  assert.equal(blocked.status, 403);
+
+  const accepted = await req("POST", "/mypsn2/friends/accept", { onlineId: "Bob", from: "Alice" });
+  assert.equal(accepted.status, 200);
+
+  const dm = await req("POST", "/mypsn2/messages", { onlineId: "Alice", to: "Bob", body: "hello Bob" });
+  assert.equal(dm.status, 201);
+  const unread = await req("GET", "/mypsn2/messages/unread?onlineId=Bob");
+  assert.equal(unread.json.unread, 1);
+  const thread = await req("GET", "/mypsn2/messages?onlineId=Bob&with=Alice");
+  assert.equal(thread.json.messages.length, 1);
+  assert.equal(thread.json.messages[0].body, "hello Bob");
+  const unreadAfter = await req("GET", "/mypsn2/messages/unread?onlineId=Bob");
+  assert.equal(unreadAfter.json.unread, 0);
+
+  const room = await req("POST", "/mypsn2/rooms", { onlineId: "Alice", name: "Party Room" });
+  assert.equal(room.status, 201);
+  const invite = await req("POST", "/mypsn2/messages", { onlineId: "Alice", to: "Bob", kind: "invite", roomId: room.json.room.id });
+  assert.equal(invite.status, 201);
+  const thread2 = await req("GET", "/mypsn2/messages?onlineId=Bob&with=Alice");
+  assert.equal(thread2.json.messages[1].kind, "invite");
+  assert.equal(thread2.json.messages[1].roomId, room.json.room.id);
+
+  await req("POST", "/mypsn2/rooms/leave", { onlineId: "Alice", roomId: room.json.room.id });
+  const removed = await req("POST", "/mypsn2/friends/remove", { onlineId: "Bob", other: "Alice" });
+  assert.equal(removed.status, 200);
+  const blocked2 = await req("POST", "/mypsn2/messages", { onlineId: "Alice", to: "Bob", body: "still here?" });
+  assert.equal(blocked2.status, 403);
 });

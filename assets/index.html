@@ -78,6 +78,10 @@
   .roombar .rb-dot { width: 10px; height: 10px; border-radius: 50%; background: #56d364; box-shadow: 0 0 10px #56d364; flex: 0 0 auto; }
   .roombar .rb-title { font-weight: 700; }
   .roombar .rb-members { color: #adbac7; font-size: 13px; }
+  .dmbub { max-width: 80%; padding: 6px 10px; border-radius: 10px; margin: 4px 0; font-size: 14px; }
+  .dmbub.me { margin-left: auto; background: #1f6feb33; border: 1px solid #1f6feb55; text-align: right; }
+  .dmbub.them { background: #0d1117; border: 1px solid #21262d; }
+  .friendrow { background: #0d1117; border: 1px solid #21262d; border-radius: 8px; padding: 8px 10px; align-items: center; }
   .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   @media (max-width: 620px) { .idgrid { grid-template-columns: 1fr; } }
 </style>
@@ -112,6 +116,23 @@
     </div>
     <div class="hint" style="margin-top:10px"><b>Find a room</b> — every room people created on the server:</div>
     <div id="mypsn2-rooms" class="hint">Rooms: not loaded yet.</div>
+    <div class="hint" style="margin-top:12px"><b>Friends</b> — add people by their online ID:</div>
+    <div class="row">
+      <input type="text" id="mypsn2-friend" placeholder="Friend online ID" style="width:180px">
+      <button class="action ghost" onclick="mypsn2FriendRequest()">Send friend request</button>
+      <button class="action ghost" onclick="mypsn2LoadFriends()">Refresh friends</button>
+    </div>
+    <div id="mypsn2-friends" class="hint">Friends: not loaded yet.</div>
+    <div class="hint" style="margin-top:10px"><b>Messages</b><span id="mypsn2-unread"></span></div>
+    <div id="mypsn2-dm" hidden>
+      <div class="hint" id="mypsn2-dm-title"></div>
+      <div id="mypsn2-dm-thread"></div>
+      <div class="row" style="margin-top:6px">
+        <input type="text" id="mypsn2-dm-input" placeholder="Type a message…" style="width:260px" maxlength="500">
+        <button class="action" onclick="mypsn2DmSend()">Send</button>
+        <button class="action ghost" onclick="mypsn2DmClose()">Close</button>
+      </div>
+    </div>
     <div class="msg" id="mypsn2-status"></div>
   </section>
 
@@ -475,6 +496,103 @@ function mypsn2RenderRoomBar(room){
     + `<span class="rb-members">${members.length?members.length+' online: '+members.map(escHtml).join(', '):'joined — refresh rooms to see members'}</span>`
     + (on?`<button class="action warn" onclick="mypsn2LeaveRoom('${cur.id}')">Leave room</button>`:'');
 }
+let mypsn2DmWith=null;
+async function mypsn2FriendRequest(){
+  const on=mypsn2OnlineId(); if(!on){mypsn2Msg('type your online ID first');return;}
+  if(!mypsn2GuardOnlineId(on)) return;
+  const to=($('#mypsn2-friend').value||'').trim();
+  if(!to){mypsn2Msg('type a friend online ID');return;}
+  try{ await mypsn2Post('/mypsn2/friends/request',{onlineId:on,to}); mypsn2Msg('friend request sent to '+to); await mypsn2LoadFriends(); }
+  catch(e){ mypsn2Msg('friend request failed: '+e.message); }
+}
+async function mypsn2LoadFriends(){
+  const srv=mypsn2Server(); const on=mypsn2OnlineId(); const el=$('#mypsn2-friends');
+  if(!srv||!on||!el) return;
+  try{
+    const r=await fetch(srv+'/mypsn2/friends?onlineId='+encodeURIComponent(on));
+    const j=await r.json().catch(()=>null);
+    if(!r.ok||!j||!j.ok) throw new Error((j&&j.error)||('HTTP '+r.status));
+    if(!j.friends.length){ el.textContent='Friends: none yet — send a request above.'; return; }
+    const cur=mypsn2CurrentRoom();
+    el.innerHTML=j.friends.map(f=>{
+      const dot=f.presence==='online'?'●':'○';
+      let btns='';
+      if(f.state==='pending'&&f.direction==='incoming')
+        btns=`<button class="action" onclick="mypsn2FriendAccept('${f.onlineId}')">Accept</button><button class="action warn" onclick="mypsn2FriendRemove('${f.onlineId}')">Decline</button>`;
+      else if(f.state==='pending')
+        btns=`<span class="pill dim">request sent</span><button class="action ghost" onclick="mypsn2FriendRemove('${f.onlineId}')">Cancel</button>`;
+      else{
+        btns=`<button class="action ghost" onclick="mypsn2DmOpen('${f.onlineId}')">Message</button>`
+          + (cur?`<button class="action" onclick="mypsn2PartyInvite('${f.onlineId}')">Invite to party</button>`:'')
+          + `<button class="action warn" onclick="mypsn2FriendRemove('${f.onlineId}')">Remove</button>`;
+      }
+      const label=f.state==='pending'?(f.direction==='incoming'?'wants to be friends':'pending'):f.presence;
+      return `<div class="row friendrow" style="margin:4px 0"><span><b>${escHtml(f.onlineId)}</b> ${dot} ${escHtml(label)}${f.roomId?' · in a room':''}</span> ${btns}</div>`;
+    }).join('');
+  }catch(e){ el.textContent='friends failed: '+e.message; }
+}
+async function mypsn2FriendAccept(from){
+  const on=mypsn2OnlineId(); if(!on) return;
+  try{ await mypsn2Post('/mypsn2/friends/accept',{onlineId:on,from}); await mypsn2LoadFriends(); }
+  catch(e){ mypsn2Msg('accept failed: '+e.message); }
+}
+async function mypsn2FriendRemove(other){
+  const on=mypsn2OnlineId(); if(!on) return;
+  try{ await mypsn2Post('/mypsn2/friends/remove',{onlineId:on,other}); if(mypsn2DmWith===other) mypsn2DmClose(); await mypsn2LoadFriends(); }
+  catch(e){ mypsn2Msg('remove failed: '+e.message); }
+}
+async function mypsn2PartyInvite(to){
+  const on=mypsn2OnlineId(); const cur=mypsn2CurrentRoom();
+  if(!on||!cur){ mypsn2Msg('join or create a room first'); return; }
+  try{ await mypsn2Post('/mypsn2/messages',{onlineId:on,to,kind:'invite',roomId:cur.id}); mypsn2Msg('party invite sent to '+to); }
+  catch(e){ mypsn2Msg('invite failed: '+e.message); }
+}
+async function mypsn2DmOpen(other){
+  const on=mypsn2OnlineId(); if(!on){ mypsn2Msg('type your online ID first'); return; }
+  mypsn2DmWith=other;
+  $('#mypsn2-dm').hidden=false;
+  $('#mypsn2-dm-title').textContent='Messages with '+other;
+  await mypsn2DmRefresh();
+  const inp=$('#mypsn2-dm-input'); if(inp) inp.focus();
+}
+function mypsn2DmClose(){
+  mypsn2DmWith=null;
+  const d=$('#mypsn2-dm'); if(d) d.hidden=true;
+}
+async function mypsn2DmRefresh(){
+  if(!mypsn2DmWith) return;
+  const srv=mypsn2Server(); const on=mypsn2OnlineId(); const el=$('#mypsn2-dm-thread');
+  if(!srv||!on||!el) return;
+  try{
+    const r=await fetch(srv+'/mypsn2/messages?onlineId='+encodeURIComponent(on)+'&with='+encodeURIComponent(mypsn2DmWith));
+    const j=await r.json().catch(()=>null);
+    if(!r.ok||!j||!j.ok) throw new Error((j&&j.error)||('HTTP '+r.status));
+    el.innerHTML=j.messages.length?j.messages.map(m=>{
+      if(m.kind==='invite')
+        return `<div class="dmbub them">Party invite from <b>${escHtml(m.from)}</b> <button class="action" onclick="mypsn2JoinRoom('${m.roomId}')">Join party</button></div>`;
+      const mine=m.from===on;
+      return `<div class="dmbub ${mine?'me':'them'}">${escHtml(m.body)}</div>`;
+    }).join(''):'<p class="hint">No messages yet — say hi.</p>';
+    el.scrollTop=el.scrollHeight;
+    await mypsn2UnreadRefresh();
+  }catch(e){ el.textContent='messages failed: '+e.message; }
+}
+async function mypsn2DmSend(){
+  const on=mypsn2OnlineId(); const inp=$('#mypsn2-dm-input');
+  const text=inp?inp.value.trim():'';
+  if(!on||!mypsn2DmWith||!text) return;
+  try{ await mypsn2Post('/mypsn2/messages',{onlineId:on,to:mypsn2DmWith,body:text}); inp.value=''; await mypsn2DmRefresh(); }
+  catch(e){ mypsn2Msg('send failed: '+e.message); }
+}
+async function mypsn2UnreadRefresh(){
+  const srv=mypsn2Server(); const on=mypsn2OnlineId(); const el=$('#mypsn2-unread');
+  if(!srv||!on||!el) return;
+  try{
+    const r=await fetch(srv+'/mypsn2/messages/unread?onlineId='+encodeURIComponent(on));
+    const j=await r.json().catch(()=>null);
+    if(r.ok&&j&&j.ok) el.innerHTML=j.unread?` <span class="pill on">${j.unread} unread</span>`:'';
+  }catch(e){}
+}
 async function mypsn2Post(path, body){
   const srv=mypsn2Server();
   if(!srv) throw new Error('set the myPSN2 server URL first');
@@ -508,6 +626,7 @@ async function mypsn2CreateRoom(){
     mypsn2Msg('room created: '+j.room.name);
     mypsn2SetCurrentRoom(j.room);
     await mypsn2LoadRooms();
+    await mypsn2LoadFriends();
   }catch(e){ mypsn2Msg('create room failed: '+e.message); }
 }
 async function mypsn2LoadRooms(){
@@ -555,6 +674,9 @@ async function mypsn2LeaveRoom(id){
     const o=localStorage.getItem('mypsn2.onlineId'); if(o) $('#mypsn2-online').value=o;
   }catch(e){}
   mypsn2RenderRoomBar();
+  const dmInp=$('#mypsn2-dm-input'); if(dmInp) dmInp.addEventListener('keydown',e=>{ if(e.key==='Enter') mypsn2DmSend(); });
+  mypsn2LoadFriends();
+  setInterval(()=>{ mypsn2UnreadRefresh(); mypsn2LoadFriends(); if(mypsn2DmWith) mypsn2DmRefresh(); }, 15000);
 })();
 
 loadAccounts();

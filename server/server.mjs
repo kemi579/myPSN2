@@ -45,6 +45,7 @@ button:hover{filter:brightness(1.15)}button.alt{background:#1f6feb}button.warn{b
 .msg{color:#8b949e;font-size:13px;margin-top:10px;min-height:18px}
 .hint{color:#7d8794;font-size:12px}
 .pill{display:inline-block;padding:2px 10px;border-radius:10px;font-size:11px;background:#17351f;color:#56d364}
+.dmbub{max-width:80%;padding:6px 10px;border-radius:10px;margin:4px 0;font-size:14px}.dmbub.me{margin-left:auto;background:#1f6feb33;border:1px solid #1f6feb55;text-align:right}.dmbub.them{background:#0d1117;border:1px solid #21262d}.friendrow{background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:10px 12px;margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
 </style></head><body><main>
 <h1>myPSN2 rooms</h1><div class="sub">Create a room or find one people already made — then join from here or from the PS5 panel.</div>
 <div class="card">
@@ -53,6 +54,8 @@ button:hover{filter:brightness(1.15)}button.alt{background:#1f6feb}button.warn{b
 <div class="msg" id="msg"></div>
 </div>
 <div class="card"><b>Find a room</b><div class="hint">Every room on this server:</div><div id="rooms"><p class="hint">Loading…</p></div></div>
+<div class="card"><b>Friends</b><div class="row" style="margin-top:8px"><input id="friend" placeholder="Friend online ID" style="width:200px"><button id="addfriend" class="alt">Send friend request</button><button id="refreshfriends" class="ghost">Refresh friends</button></div><div id="friends"><p class="hint">Not loaded.</p></div></div>
+<div class="card" id="dmcard" hidden><b id="dmtitle">Messages</b><div id="dmthread"></div><div class="row" style="margin-top:8px"><input id="dminput" placeholder="Type a message…" style="width:260px" maxlength="500"><button id="dmsend">Send</button><button id="dmclose" class="ghost">Close</button></div></div>
 <script>
 var $=function(s){return document.querySelector(s)};
 function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -86,6 +89,55 @@ $('#reg').onclick=async function(){var on=onlineId(); if(!on){msg('type an onlin
 $('#create').onclick=async function(){var on=onlineId(); var nm=($('#roomname').value||'').trim(); if(!on){msg('type your online ID first');return;} if(looksHex(on)){msg('that is an Account ID — type a nickname as your online ID');return;} if(!nm){msg('type a room name');return;} try{var j=await api('/mypsn2/rooms',{onlineId:on,name:nm}); msg('room created: '+j.room.name); await loadRooms();}catch(e){msg('create failed: '+e.message)}};
 $('#refresh').onclick=loadRooms;
 loadRooms();
+var dmWith=null;
+async function loadFriends(){
+  var el=$('#friends'); var on=onlineId();
+  if(!on){el.innerHTML='<p class="hint">Type your online ID above first.</p>';return;}
+  try{
+    var j=await api('/mypsn2/friends?onlineId='+encodeURIComponent(on));
+    if(!j.friends.length){el.innerHTML='<p class="hint">Friends: none yet — send a request above.</p>';return;}
+    el.innerHTML=j.friends.map(function(f){
+      var btns='';
+      if(f.state==='pending'&&f.direction==='incoming') btns='<button data-accept="'+esc(f.onlineId)+'">Accept</button> <button class="warn" data-remove="'+esc(f.onlineId)+'">Decline</button>';
+      else if(f.state==='pending') btns='<span class="hint">request sent</span> <button class="ghost" data-remove="'+esc(f.onlineId)+'">Cancel</button>';
+      else btns='<button class="ghost" data-dm="'+esc(f.onlineId)+'">Message</button> <button class="warn" data-remove="'+esc(f.onlineId)+'">Remove</button>';
+      var info=f.state==='pending'?(f.direction==='incoming'?'wants to be friends':'pending'):f.presence;
+      return '<div class="friendrow"><span><b>'+esc(f.onlineId)+'</b> <span class="hint">'+esc(info)+(f.roomId?' · in a room':'')+'</span></span><span>'+btns+'</span></div>';
+    }).join('');
+    el.querySelectorAll('[data-accept]').forEach(function(b){b.onclick=function(){friendAccept(b.getAttribute('data-accept'))}});
+    el.querySelectorAll('[data-remove]').forEach(function(b){b.onclick=function(){friendRemove(b.getAttribute('data-remove'))}});
+    el.querySelectorAll('[data-dm]').forEach(function(b){b.onclick=function(){dmOpen(b.getAttribute('data-dm'))}});
+  }catch(e){el.innerHTML='<p class="hint">friends failed: '+esc(e.message)+'</p>';}
+}
+async function friendAccept(from){var on=onlineId(); try{await api('/mypsn2/friends/accept',{onlineId:on,from:from}); await loadFriends();}catch(e){msg('accept failed: '+e.message)}}
+async function friendRemove(other){var on=onlineId(); try{await api('/mypsn2/friends/remove',{onlineId:on,other:other}); if(dmWith===other) dmClose(); await loadFriends();}catch(e){msg('remove failed: '+e.message)}}
+async function dmOpen(other){
+  var on=onlineId(); if(!on){msg('type your online ID first');return;}
+  dmWith=other; $('#dmcard').hidden=false; $('#dmtitle').textContent='Messages with '+other;
+  await dmRefresh();
+}
+function dmClose(){dmWith=null; $('#dmcard').hidden=true;}
+async function dmRefresh(){
+  if(!dmWith) return;
+  var on=onlineId(); var el=$('#dmthread');
+  try{
+    var j=await api('/mypsn2/messages?onlineId='+encodeURIComponent(on)+'&with='+encodeURIComponent(dmWith));
+    el.innerHTML=j.messages.length?j.messages.map(function(m){
+      if(m.kind==='invite') return '<div class="dmbub them">Party invite from <b>'+esc(m.from)+'</b> <button data-joinroom="'+m.roomId+'">Join party</button></div>';
+      var mine=m.from===on;
+      return '<div class="dmbub '+(mine?'me':'them')+'">'+esc(m.body)+'</div>';
+    }).join(''):'<p class="hint">No messages yet — say hi.</p>';
+    el.querySelectorAll('[data-joinroom]').forEach(function(b){b.onclick=function(){joinRoom(b.getAttribute('data-joinroom'))}});
+  }catch(e){el.innerHTML='<p class="hint">messages failed: '+esc(e.message)+'</p>';}
+}
+$('#addfriend').onclick=async function(){var on=onlineId(); var to=($('#friend').value||'').trim(); if(!on){msg('type your online ID first');return;} if(looksHex(on)){msg('that is an Account ID — type a nickname as your online ID');return;} if(!to){msg('type a friend online ID');return;} try{await api('/mypsn2/friends/request',{onlineId:on,to:to}); msg('friend request sent to '+to); await loadFriends();}catch(e){msg('friend request failed: '+e.message)}};
+$('#refreshfriends').onclick=loadFriends;
+$('#dmsend').onclick=async function(){var on=onlineId(); var inp=$('#dminput'); var text=(inp.value||'').trim(); if(!on||!dmWith||!text) return; try{await api('/mypsn2/messages',{onlineId:on,to:dmWith,body:text}); inp.value=''; await dmRefresh();}catch(e){msg('send failed: '+e.message)}};
+$('#dmclose').onclick=dmClose;
+$('#dminput').addEventListener('keydown',function(e){if(e.key==='Enter') $('#dmsend').click();});
+setInterval(function(){loadFriends(); if(dmWith) dmRefresh();},15000);
+loadFriends();
+
 </script></main></body></html>`;
 
 
@@ -98,6 +150,24 @@ export function createMyPsnServer({ dbPath } = {}) {
     account_id TEXT NOT NULL UNIQUE,
     presence TEXT NOT NULL DEFAULT 'offline',
     updated_at TEXT NOT NULL
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS friendships (
+    user_a TEXT NOT NULL,
+    user_b TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'pending',
+    requested_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_a, user_b)
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_id TEXT NOT NULL,
+    to_id TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL DEFAULT 'dm',
+    room_id TEXT,
+    read_at TEXT,
+    created_at TEXT NOT NULL
   )`);
 
   db.exec(`CREATE TABLE IF NOT EXISTS rooms (
@@ -138,6 +208,16 @@ export function createMyPsnServer({ dbPath } = {}) {
   });
   const setPresence = (onlineId, status) =>
     db.prepare("UPDATE users SET presence=?, updated_at=? WHERE online_id=?").run(status, now(), onlineId);
+  const pairKey = (a, b) => (a < b ? [a, b] : [b, a]);
+  const friendshipRow = (a, b) => {
+    if (!a || !b || a === b) return null;
+    const [x, y] = pairKey(a, b);
+    return db.prepare("SELECT * FROM friendships WHERE user_a=? AND user_b=?").get(x, y) || null;
+  };
+  const roomOf = (onlineId) => {
+    for (const r of rooms.values()) if (r.members.has(onlineId)) return r.id;
+    return null;
+  };
 
   function send(res, status, obj, type = "application/json") {
     const body = type === "application/json" ? JSON.stringify(obj) : obj;
@@ -243,6 +323,107 @@ export function createMyPsnServer({ dbPath } = {}) {
           return send(res, 200, { ok: true, onlineId: row.online_id, status: row.presence });
         }
         return fail(res, 405, "method not allowed");
+      }
+
+      if (p === "/mypsn2/friends" || p.startsWith("/mypsn2/friends/")) {
+        if (method === "GET" && p === "/mypsn2/friends") {
+          const onlineId = url.searchParams.get("onlineId") || "";
+          if (!userRow(onlineId)) return fail(res, 404, "no such myPSN2 user");
+          const rows = db.prepare(
+            "SELECT * FROM friendships WHERE user_a=? OR user_b=? ORDER BY created_at"
+          ).all(onlineId, onlineId);
+          const list = rows.map((r) => {
+            const other = r.user_a === onlineId ? r.user_b : r.user_a;
+            const row = userRow(other);
+            return {
+              onlineId: other,
+              presence: row ? row.presence : "offline",
+              state: r.state,
+              direction: r.state === "pending"
+                ? (r.requested_by === onlineId ? "outgoing" : "incoming") : "friends",
+              roomId: roomOf(other),
+            };
+          });
+          return send(res, 200, { ok: true, friends: list });
+        }
+        if (method !== "POST") return fail(res, 405, "method not allowed");
+        const { onlineId: me, to, from, other } = await readBody(req);
+        if (!userRow(me)) return fail(res, 404, "no such myPSN2 user");
+
+        if (p === "/mypsn2/friends/request") {
+          if (!to || to === me) return fail(res, 400, "invalid friend");
+          if (!userRow(to)) return fail(res, 404, "no such myPSN2 user");
+          const existing = friendshipRow(me, to);
+          if (existing) return send(res, 200, { ok: true, state: existing.state });
+          const [a, b] = pairKey(me, to);
+          db.prepare("INSERT INTO friendships (user_a, user_b, state, requested_by, created_at) VALUES (?,?, 'pending', ?, ?)")
+            .run(a, b, me, now());
+          return send(res, 201, { ok: true, state: "pending" });
+        }
+        if (p === "/mypsn2/friends/accept") {
+          const [a, b] = pairKey(me, from);
+          const row = db.prepare("SELECT * FROM friendships WHERE user_a=? AND user_b=? AND state='pending' AND requested_by=?").get(a, b, from);
+          if (!row) return fail(res, 404, "no pending request");
+          db.prepare("UPDATE friendships SET state='accepted' WHERE user_a=? AND user_b=?").run(a, b);
+          return send(res, 200, { ok: true, state: "accepted" });
+        }
+        if (p === "/mypsn2/friends/remove") {
+          const [a, b] = pairKey(me, other);
+          db.prepare("DELETE FROM friendships WHERE user_a=? AND user_b=?").run(a, b);
+          return send(res, 200, { ok: true });
+        }
+        return fail(res, 404, "unknown friends endpoint");
+      }
+
+      if (p.startsWith("/mypsn2/messages")) {
+        if (method === "POST") {
+          const { onlineId: from, to, body: text, kind, roomId } = await readBody(req);
+          if (!userRow(from) || !userRow(to)) return fail(res, 404, "no such myPSN2 user");
+          const fr = friendshipRow(from, to);
+          if (!fr || fr.state !== "accepted") return fail(res, 403, "not friends");
+          const k = kind === "invite" ? "invite" : "dm";
+          const clean = (text || "").trim();
+          if (k === "dm" && (!clean || clean.length > 500)) return fail(res, 400, "invalid message");
+          if (k === "invite" && !rooms.has(roomId)) return fail(res, 404, "no such room");
+          const info = db.prepare(
+            "INSERT INTO messages (from_id, to_id, body, kind, room_id, created_at) VALUES (?,?,?,?,?,?)"
+          ).run(from, to, k === "invite" ? "" : clean, k, k === "invite" ? roomId : null, now());
+          return send(res, 201, { ok: true, id: Number(info.lastInsertRowid) });
+        }
+        if (method !== "GET") return fail(res, 405, "method not allowed");
+        const me = url.searchParams.get("onlineId") || "";
+        if (!userRow(me)) return fail(res, 404, "no such myPSN2 user");
+
+        if (p === "/mypsn2/messages/unread") {
+          const c = db.prepare("SELECT COUNT(*) AS c FROM messages WHERE to_id=? AND read_at IS NULL").get(me).c;
+          return send(res, 200, { ok: true, unread: c });
+        }
+        if (p === "/mypsn2/messages/inbox") {
+          const rows = db.prepare(
+            "SELECT *, CASE WHEN from_id=? THEN to_id ELSE from_id END AS other FROM messages WHERE from_id=? OR to_id=? ORDER BY id DESC"
+          ).all(me, me, me);
+          const seen = new Map();
+          for (const m of rows) if (!seen.has(m.other)) seen.set(m.other, m);
+          const inbox = [...seen.values()].map((m) => ({
+            with: m.other,
+            last: { id: m.id, from: m.from_id, body: m.body, kind: m.kind, roomId: m.room_id, createdAt: m.created_at },
+            unread: db.prepare("SELECT COUNT(*) AS c FROM messages WHERE from_id=? AND to_id=? AND read_at IS NULL").get(m.other, me).c,
+          }));
+          return send(res, 200, { ok: true, inbox });
+        }
+        if (p === "/mypsn2/messages") {
+          const other = url.searchParams.get("with") || "";
+          if (!userRow(other)) return fail(res, 404, "no such myPSN2 user");
+          const rows = db.prepare(
+            "SELECT * FROM messages WHERE (from_id=? AND to_id=?) OR (from_id=? AND to_id=?) ORDER BY id ASC"
+          ).all(me, other, other, me);
+          db.prepare("UPDATE messages SET read_at=? WHERE from_id=? AND to_id=? AND read_at IS NULL").run(now(), other, me);
+          return send(res, 200, {
+            ok: true,
+            messages: rows.map((m) => ({ id: m.id, from: m.from_id, to: m.to_id, body: m.body, kind: m.kind, roomId: m.room_id, createdAt: m.created_at })),
+          });
+        }
+        return fail(res, 404, "unknown messages endpoint");
       }
 
       if (p === "/mypsn2/rooms" || p.startsWith("/mypsn2/rooms/")) {
