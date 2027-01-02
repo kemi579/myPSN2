@@ -63,7 +63,7 @@ export function createMyPsnExtension({ config, orgs }) {
       return send(res, 200, { ok: true, service: "mypsn2", v: 1 });
     }
 
-    /* Activator-fork endpoints (fork/mangoscango-mypsn2 "myPSN2 link" panel).
+    /* Activator-fork endpoints (real/ "myPSN2 link" panel).
      * Browser-mediated: the fork's web UI runs on a PC/phone and reads these
      * cross-origin (CORS *; an accountId/avatar is a pairing-grade
      * identifier, not a credential). The console payload itself never calls

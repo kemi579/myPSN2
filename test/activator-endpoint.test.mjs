@@ -1,5 +1,5 @@
 // Server endpoints behind the MangoScango fork's "myPSN2 link" panel
-// (fork/mangoscango-mypsn2): the server-issued Account ID by onlineId and
+// (real/): the server-issued Account ID by onlineId and
 // the profile avatar image, both CORS-readable for the browser-mediated
 // flow. The activator payload itself never calls these.
 import test from "node:test";

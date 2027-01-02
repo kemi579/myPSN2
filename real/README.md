@@ -1,51 +1,76 @@
-# real/ — clean slate
+# PS5 Account Tools — myPSN2 fork
 
-Started from zero (2027-01-02) by operator request: this folder contains
-**only** the two pieces of the current stack, with nothing else carried over.
+> **Clean slate (2027-01-02):** this directory is the project root `real/` —
+> the fork lives here directly (Makefile/src/assets at the top level) and is
+> the component we keep extending. Our PC server was removed from `real/` for
+> now; it remains in the legacy repository tree until it is brought back.
 
-```
-real/
-  mangoscango/   MangoScango PS5 Account Tools fork (GPL-3.0, separate
-                 component — see mangoscango/NOTICE.md) with the myPSN2
-                 panel: fetch the server-issued Account ID, compare IDs,
-                 avatar from the myPSN2 profile.
-  server/        Our server for the home PC (Node >= 22.5): the myPSN2
-                 product layer (src/), the Freedom core it runs on
-                 (vendor/freedom-network/server/) and the web UI (web/).
-                 Includes /mypsn2/discover LAN discovery, the activator
-                 hint (activatorUrl in /freedom/health) and the
-                 /mypsn2/activator/* endpoints the fork panel uses.
-```
+A fork of [MangoScango/ps5-account-tools](https://github.com/MangoScango/ps5-account-tools)
+(GPL-3.0, see `LICENSE` — this component is licensed under GPL-3.0 as a whole;
+see `NOTICE.md` for the boundary with the rest of the myPSN2 repository).
 
-## Run the server (PC)
+Everything upstream works unchanged: offline activation, NP fake sign-in/out,
+account-id display (hex / Chiaki base64 / pxplay decimal), avatar upload.
+Confirmed by the operator on firmware 14.40 (activation, signed-in badges,
+avatar applied, fake sign-in survives reboot).
 
-Windows: double-click `server/start-server.bat` (installs deps on first run,
-prints the LAN addresses). Or manually:
+## myPSN2 additions (this fork only, `assets/index.html`)
+
+The web UI gains a **“myPSN2 link”** panel. It does not add any console-side
+network client: the browser you open the UI in talks to your myPSN2 server
+on the LAN, and the payload only receives the resulting values through its
+existing APIs.
+
+- **Server URL + online ID fields** (persisted in `localStorage`).
+  Server URL is your PC running myPSN2, e.g. `http://192.168.0.10:9443`
+  (printed by `start-server.bat` in the myPSN2 repo).
+- **Check server** — `GET /freedom/health`; shows network name, account
+  count and the `activatorUrl` hint the server derived from the console’s
+  own connection.
+- **Use Freedom ID / Compare Freedom ID** (per account card) —
+  `GET /mypsn2/activator/account?onlineId=…` returns the Account ID the
+  myPSN2 server issued that online ID at sign-in. On a not-activated
+  account it fills the existing *Custom Account ID* field; on an activated
+  account it compares and tells you whether the console ID already matches.
+  Activation itself is the upstream flow with that ID
+  (`/api/accounts/activate?accountId=…`).
+- **Avatar from myPSN2** — downloads the profile avatar image from
+  `GET /mypsn2/activator/avatar?onlineId=…` and pushes it through the
+  upstream upload + apply endpoints, so the console avatar matches the
+  myPSN2 profile.
+
+No C sources were changed for these additions; only `assets/index.html`
+(UI/JS) and the output binary name in the `Makefile`
+(`mangoscango-mypsn2.elf`).
+
+## Build
+
+Uses the pinned PS5 payload SDK (`dfcd88c5…`, same as the rest of myPSN2).
+The fork links `libmicrohttpd` and `sqlite3` from the SDK homebrew prefix;
+the source-built SDK does not ship them, so they are built first (CI does
+exactly this — see the workflow): libmicrohttpd 1.0.1 via the
+ps5-payload-dev/websrv `libmicrohttpd.sh` recipe, sqlite3 3.46.1
+amalgamation with the elf-arsenal read-only OMIT profile.
 
 ```sh
-cd real/server
-npm ci
-npm start          # http://<PC-IP>:9443/mypsn/
+PS5_PAYLOAD_SDK=/path/to/sdk make -C real
+# -> real/mangoscango-mypsn2.elf
 ```
 
-The PS5 finds this server by itself on the LAN (title auto-discovery) — no
-IP is typed on the console.
+CI: `.github/workflows/build-mangoscango-fork.yml` in the myPSN2 repo
+builds this directory and uploads the ELF as an artifact.
 
-## Console side
+## Use in the myPSN2 chain
 
-Inject the fork ELF (`mangoscango-mypsn2.elf`, built by the
-`Build MangoScango myPSN2 fork` workflow), open `http://<PS5-IP>:6769/` in a
-PC/phone browser, set this server’s URL + your online ID in the myPSN2
-panel, then “Use Freedom ID” → Activate → Sign in. Details, caveats and the
-rest of the chain (Sign In title, preactivation Freedom ELF, resident) are
-documented in the repository-wide `docs/PORT-14.40.md`.
+1. Inject this ELF (replaces stock `ps5-account-tools-v1.4.elf`).
+2. Open `http://<PS5-IP>:6769/` in a PC/phone browser.
+3. In the myPSN2 panel: server URL = your PC (`http://<PC-IP>:9443`),
+   online ID = the name you signed in with in the myPSN2 Sign In title.
+4. **Check server** → “Use Freedom ID” on the target account → **Activate**
+   → **Sign in**.
+5. Reboot, inject the preactivation Freedom ELF, reboot again into the
+   resident (see `docs/PORT-14.40.md` in the myPSN2 repo).
 
-## What is intentionally not here
-
-The Freedom resident ELF, the Sign In title sources and the historical
-vendor tree stay in the repository root for now (the server’s Freedom core
-under `server/vendor/` is a copy; the root tree is the legacy original).
-`real/` is the going-forward home: new work lands here first. Nothing in
-`real/mangoscango/` is linked into the server or the resident; the fork is
-a standalone GPL-3.0 component that talks to this server only through the
-browser-mediated panel endpoints.
+Upstream Remote Play note still applies: if PSN access is not blocked, the
+OS may notice the fake sign-in and lock settings; block PSN (e.g. nanoDNS)
+or rely on the Freedom resident’s host sweep after injection.
