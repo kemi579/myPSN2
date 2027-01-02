@@ -33,7 +33,7 @@ with `PORT` (default 9443).
 | `POST /mypsn2/rooms/join\|leave {onlineId,roomId}` | membership |
 
 All responses carry `Access-Control-Allow-Origin: *` because the caller is
-the fork's browser UI on `:6769`. Rooms are in-memory for now; users persist
+the fork's browser UI on `:6770`. Rooms are in-memory for now; users persist
 in SQLite. Next steps, little by little: persistent rooms, then a voice/star
 protocol carried by the ELF in `../src/` — every step proven on hardware via
 logs only, no dumps.

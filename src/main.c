@@ -22,7 +22,7 @@
 int
 main(int argc, char **argv) {
   (void)argc; (void)argv;
-  const unsigned short port = 6769;
+  const unsigned short port = 6770;
 
   syscall(SYS_thr_set_name, -1, "account-tools.elf");
   puts("PS5 Account Tools — offline activation + NP sign-in + avatar");

@@ -64,7 +64,7 @@ builds this directory and uploads the ELF as an artifact.
 ## Use in the myPSN2 chain
 
 1. Inject this ELF (replaces stock `ps5-account-tools-v1.4.elf`).
-2. Open `http://<PS5-IP>:6769/` in a PC/phone browser.
+2. Open `http://<PS5-IP>:6770/` in a PC/phone browser.
 3. In the myPSN2 panel: server URL = your PC (`http://<PC-IP>:9443`),
    online ID = the name you signed in with in the myPSN2 Sign In title.
 4. **Check server** → “Use Freedom ID” on the target account → **Activate**
