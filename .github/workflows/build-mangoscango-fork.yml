@@ -61,8 +61,11 @@ jobs:
         run: |
           set -uo pipefail
           export PS5_PAYLOAD_SDK="$RUNNER_TEMP/ps5-payload-sdk"
+          # Bare LLVM_CONFIG breaks prospero-llvm-config after cd (see
+          # build-payload-sdk.sh); export the absolute path.
+          export LLVM_CONFIG="$(command -v llvm-config-18)"
           source "$PS5_PAYLOAD_SDK/toolchain/prospero.sh"
-          echo "::warning::CC=$CC HBROOT=$PS5_HBROOT"
+          echo "::warning::CC=$CC HBROOT=$PS5_HBROOT LLVM_CONFIG=$LLVM_CONFIG"
           "$CC" --version 2>&1 | head -1 | while IFS= read -r l; do echo "::warning::$l"; done
           wget -q https://ftp.gnu.org/gnu/libmicrohttpd/libmicrohttpd-1.0.1.tar.gz || exit 1
           tar xf libmicrohttpd-1.0.1.tar.gz || exit 1
@@ -88,6 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           export PS5_PAYLOAD_SDK="$RUNNER_TEMP/ps5-payload-sdk"
+          export LLVM_CONFIG="$(command -v llvm-config-18)"
           wget -q https://www.sqlite.org/2024/sqlite-amalgamation-3460100.zip
           unzip -q sqlite-amalgamation-3460100.zip
           cd sqlite-amalgamation-3460100
@@ -112,6 +116,7 @@ jobs:
       - name: Build the fork ELF
         run: |
           set -euo pipefail
+          export LLVM_CONFIG="$(command -v llvm-config-18)"
           make -C fork/mangoscango-mypsn2 PS5_PAYLOAD_SDK="$RUNNER_TEMP/ps5-payload-sdk"
           ls -la fork/mangoscango-mypsn2/*.elf
           file fork/mangoscango-mypsn2/*.elf
