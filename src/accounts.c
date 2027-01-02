@@ -1,7 +1,9 @@
 /* PS5 Account Tools — unified account view + actions. */
 
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,6 +22,9 @@ typedef struct { int32_t user_id[4]; } login_list_t;
 int sceUserServiceGetLoginUserIdList(login_list_t *list);
 int sceUserServiceGetUserName(int32_t user_id, char *name, size_t max_size);
 int sceUserServiceSetUserName(int32_t user_id, const char *name);
+/* Signature unverified in public SDKs (name-only export in libSceUserService);
+   kept as a probe: callers surface the rc in the panel message. */
+int sceUserServiceSetAppearOfflineSetting(int32_t user_id, int32_t appear_offline);
 
 
 /* ------------------------------------------------------------------ *
@@ -142,6 +147,38 @@ accounts_list_json(void) {
 }
 
 char *
+/* Patch the per-user config.dat username field (offset 0x04, 17 bytes,
+   same layout build_config writes). The system user picker reads its list
+   from stores like this at boot, not from live GetUserName. */
+static int
+patch_config_name(uint32_t user_id, const char *new_name) {
+  char path[256];
+  snprintf(path, sizeof(path), "/system_data/priv/home/%x/config.dat", user_id);
+  int fd = open(path, O_RDWR);
+  if(fd < 0) return -1;
+  char field[17];
+  memset(field, 0, sizeof(field));
+  snprintf(field, sizeof(field), "%s", new_name);
+  ssize_t w = pwrite(fd, field, sizeof(field), 0x04);
+  close(fd);
+  return (w == (ssize_t)sizeof(field)) ? 0 : -1;
+}
+
+
+/* Rewrite every activation slot still carrying old_name. Returns hits. */
+static int
+sync_slot_names(const char *old_name, const char *new_name) {
+  int hits = 0;
+  for(int s = 1; s <= OFFACT_SLOT_COUNT; s++) {
+    char b[OFFACT_NAME_MAX] = {0};
+    if(offact_get_name(s, b) == 0 && b[0] && !strcmp(b, old_name) &&
+       offact_set_name(s, new_name) == 0)
+      hits++;
+  }
+  return hits;
+}
+
+
 accounts_action(const char *action, uint32_t user_id, uint64_t custom_id,
                 int confirm, const char *new_name) {
   char name[24] = {0};
@@ -199,13 +236,15 @@ accounts_action(const char *action, uint32_t user_id, uint64_t custom_id,
       if(!valid) {
         snprintf(message, sizeof(message), "name must be 1-23 printable characters");
       } else if(sceUserServiceSetUserName((int32_t)user_id, new_name) == 0) {
-        /* Keep the activation slot findable under the new name. */
-        int slot = slot_for_name(name);
-        if(slot > 0) (void)offact_set_name(slot, new_name);
+        /* Sync every store the shell reads: activation slots + config.dat.
+           The picker caches names at boot, so it needs a reboot to refresh. */
+        int slots = sync_slot_names(name, new_name);
+        int cfg = patch_config_name(user_id, new_name);
         sceUserServiceGetUserName((int32_t)user_id, name, sizeof(name));
         ok = 1;
         snprintf(message, sizeof(message),
-                 "renamed to %s — sign out/in to refresh NP state", name);
+                 "renamed to %s — reboot so the user picker refreshes (slots:%d config:%s)",
+                 name, slots, cfg == 0 ? "ok" : "skip");
       } else {
         snprintf(message, sizeof(message), "rename failed");
       }
@@ -214,11 +253,13 @@ accounts_action(const char *action, uint32_t user_id, uint64_t custom_id,
   } else if(!strcmp(action, "signin")) {
     npsignin_signin(user_id, name, &st);
     ok = st.ok;
-    snprintf(message, sizeof(message), "%s", st.message);
+    int ao = sceUserServiceSetAppearOfflineSetting((int32_t)user_id, 0);
+    snprintf(message, sizeof(message), "%s · appear-offline off (rc=%d)", st.message, ao);
   } else if(!strcmp(action, "signout")) {
     npsignin_signout(user_id, name, &st);
     ok = st.ok;
-    snprintf(message, sizeof(message), "%s", st.message);
+    int ao = sceUserServiceSetAppearOfflineSetting((int32_t)user_id, 1);
+    snprintf(message, sizeof(message), "%s · appear-offline on (rc=%d)", st.message, ao);
   } else {
     npsignin_status(user_id, name, &st);
     snprintf(message, sizeof(message), "unknown action");

@@ -58,6 +58,22 @@
   pre.out { background: #0d1117; border: 1px solid #21262d; border-radius: 6px; padding: 10px; font-size: 12px;
     white-space: pre-wrap; word-break: break-all; color: #8b949e; margin-top: 12px; }
   .previews img { width: 84px; height: 84px; image-rendering: pixelated; border: 1px solid #30363d; border-radius: 6px; margin: 6px 8px 0 0; background: #000; }
+  /* fork polish */
+  body { background: radial-gradient(1200px 600px at 20% -10%, #16283e 0%, #0e1116 45%) fixed, #0e1116; }
+  header { border-bottom: 2px solid; border-image: linear-gradient(90deg, #1f6feb, #238636) 1; }
+  .acct { box-shadow: 0 10px 30px rgba(0,0,0,.35); transition: border-color .2s; }
+  .acct:hover { border-color: #30363d; }
+  .linkpanel { border-left: 3px solid #1f6feb; background: linear-gradient(180deg, #121a26, #11161d); }
+  .acct .top { align-items: center; }
+  .avatar-ini { width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; color: #fff; background: linear-gradient(135deg, #1f6feb, #238636); margin-right: 10px; flex: 0 0 auto; }
+  .pill { transition: transform .15s; }
+  .pill.on { box-shadow: 0 0 0 1px #23863655, 0 0 12px #23863666; }
+  .pill[onclick]:hover { transform: translateY(-1px); }
+  button.action { transition: filter .15s, transform .15s; }
+  button.action:hover { filter: brightness(1.15); }
+  button.action:active { transform: translateY(1px); }
+  input:focus, select:focus { outline: none; border-color: #1f6feb; box-shadow: 0 0 0 3px #1f6feb33; }
+  .roomrow { background: #0d1117; border: 1px solid #21262d; border-radius: 8px; padding: 8px 10px; align-items: center; }
   .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   @media (max-width: 620px) { .idgrid { grid-template-columns: 1fr; } }
 </style>
@@ -74,7 +90,7 @@
   </div>
 </header>
 <main>
-    <section class="acct" id="mypsn2-panel">
+    <section class="acct linkpanel" id="mypsn2-panel">
     <div class="top"><span class="name">myPSN2 link</span><span class="hint">fork addition</span></div>
     <p class="hint">Fetch the Account ID your myPSN2 server issued at title sign-in and use it here, so Freedom and this console agree on one ID. Your browser talks to your PC server — the payload itself never calls it.</p>
     <div class="row">
@@ -161,7 +177,7 @@ function acctCard(a){
 
   return `<div class="acct">
     <div class="top">
-      <span class="name">${a.name||'?'}</span>
+      <span class="avatar-ini">${escHtml((a.name||'?').charAt(0).toUpperCase())}</span><span class="name">${a.name||'?'}</span>
       <span class="uid">${a.userIdHex} · slot ${a.slot||'—'}</span>
     </div>
     <div class="badges">
@@ -468,7 +484,7 @@ async function mypsn2LoadRooms(){
       const btn=member
         ? `<button class="action warn" onclick="mypsn2LeaveRoom('${rm.id}')">Leave</button>`
         : `<button class="action" onclick="mypsn2JoinRoom('${rm.id}')">Join</button>`;
-      return `<div class="row" style="margin:4px 0"><span><b>${escHtml(rm.name)}</b> — ${rm.members.length} member(s): ${rm.members.map(escHtml).join(', ')}</span> ${btn}</div>`;
+      return `<div class="row roomrow" style="margin:4px 0"><span><b>${escHtml(rm.name)}</b> — ${rm.members.length} member(s): ${rm.members.map(escHtml).join(', ')}</span> ${btn}</div>`;
     }).join('');
   }catch(e){ el.textContent='rooms failed: '+e.message; }
 }
