@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>myPSN2 — независимая сеть для PS5</title>
+  <link rel="icon" href="/mypsn/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/mypsn/app.css">
+</head>
+<body>
+  <div class="glow"></div>
+  <header class="topbar">
+    <a class="brand" href="/mypsn/">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M9 7v18M9 16l11-9M12 14l11 11"/></svg>
+      <span>myPSN<span class="brand2">2</span></span>
+      <em class="tag">independent network</em>
+    </a>
+    <nav class="tabs" id="tabs">
+      <button class="tab active" data-tab="overview">Обзор</button>
+      <button class="tab" data-tab="players">Игроки</button>
+      <button class="tab" data-tab="orgs">Организации</button>
+      <button class="tab" data-tab="nodes">Узлы сервисов</button>
+    </nav>
+    <div class="account" id="account"></div>
+  </header>
+
+  <main>
+    <section class="hero" id="tab-overview">
+      <div class="hero-copy">
+        <span class="eyebrow">СВОЯ СЕТЬ · СВОИ АККАУНТЫ · СВОЙ ОНЛАЙН</span>
+        <h1>Собственный PSN для взломанной PS5</h1>
+        <p>Независимая платформа: база аккаунтов, профили, друзья, presencia, приватные команды и голос,
+           плюс реестр серверов для ваших команд и корпораций. Родной интерфейс консоли работает
+           через совместимый слой Freedom Network.</p>
+        <div class="hero-actions">
+          <button class="btn primary" id="hero-auth">Создать аккаунт</button>
+          <a class="btn" href="/freedom/">Компаньон-приложение →</a>
+          <a class="btn ghost" href="/freedom/console/">TV-интерфейс</a>
+        </div>
+      </div>
+      <div class="status-card">
+        <div class="status-head"><span class="dot" id="status-dot"></span><strong id="status-text">Проверка сети…</strong></div>
+        <div class="stats" id="stats"></div>
+        <div class="status-foot">
+          <span>База: Freedom Network</span>
+          <span id="region-label">Регион: —</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel hidden" id="tab-players">
+      <div class="panel-head">
+        <div><h2>Игроки и друзья</h2><p>Профиль, статус, список друзей и заявки через API ядра.</p></div>
+        <button class="btn small" id="refresh-players">Обновить</button>
+      </div>
+      <div id="players-body"></div>
+    </section>
+
+    <section class="panel hidden" id="tab-orgs">
+      <div class="panel-head">
+        <div><h2>Организации и корпоративные серверы</h2><p>Создавайте свои пространства и подключайте выделенные узлы: игры, голос, сохранения, шлюзы.</p></div>
+        <div class="row">
+          <button class="btn small" id="toggle-mine">Мои организации</button>
+          <button class="btn small primary" id="new-org-btn">+ Создать организацию</button>
+        </div>
+      </div>
+      <form class="card form hidden" id="org-form">
+        <h3>Новая организация</h3>
+        <div class="grid">
+          <label>Название<input name="name" required minlength="2" maxlength="60" placeholder="Например: Corsair Division"></label>
+          <label>Короткий адрес (slug)<input name="slug" maxlength="40" placeholder="corsair-division"></label>
+          <label>Регион<input name="region" maxlength="40" placeholder="EU / KZ / local"></label>
+          <label>Описание<input name="description" maxlength="240" placeholder="Приватная сеть команды"></label>
+        </div>
+        <div class="form-actions"><button class="btn primary" type="submit">Создать</button><button class="btn" type="button" id="org-form-cancel">Отмена</button></div>
+      </form>
+      <div class="cards" id="org-list"></div>
+    </section>
+
+    <section class="panel hidden" id="tab-nodes">
+      <div class="panel-head">
+        <div><h2>Реестр узлов</h2><p>Service discovery для клиентов и выделенных серверов организаций.</p></div>
+        <div class="row">
+          <select id="filter-kind"><option value="">Все типы</option><option value="game">game</option><option value="voice">voice</option><option value="social">social</option><option value="saves">saves</option><option value="gateway">gateway</option><option value="custom">custom</option></select>
+          <button class="btn small" id="refresh-nodes">Обновить</button>
+        </div>
+      </div>
+      <div class="card table-wrap"><table id="nodes-table"></table></div>
+    </section>
+  </main>
+
+  <dialog id="auth-dialog">
+    <form method="dialog" class="modal-close"><button value="cancel" aria-label="Закрыть">✕</button></form>
+    <div class="modal-head"><h2 id="auth-title">Вход в myPSN2</h2><p>Аккаунт единый для веб-панели, компаньона и PS5.</p></div>
+    <div class="switch"><button type="button" class="active" data-mode="login">Войти</button><button type="button" data-mode="register">Регистрация</button></div>
+    <form id="auth-form" class="modal-form">
+      <label>Online ID<input name="onlineId" required minlength="3" maxlength="16" pattern="[A-Za-z0-9_-]+" placeholder="3–16 латинских букв, цифр, _ или -"></label>
+      <label>Пароль<input name="password" type="password" required minlength="10" maxlength="128" placeholder="от 10 символов"></label>
+      <label class="invite hidden" id="invite-field">Код приглашения<input name="inviteCode" placeholder="Выданный оператором код"></label>
+      <p class="error hidden" id="auth-error"></p>
+      <button class="btn primary wide" type="submit" id="auth-submit">Войти</button>
+    </form>
+  </dialog>
+
+  <dialog id="org-dialog">
+    <form method="dialog" class="modal-close"><button value="cancel" aria-label="Закрыть">✕</button></form>
+    <div id="org-detail"></div>
+  </dialog>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/mypsn/app.js" type="module"></script>
+</body>
+</html>

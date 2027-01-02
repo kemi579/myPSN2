@@ -1,4 +1,4 @@
-# Build of the MangoScango fork (fork/mangoscango-mypsn2, GPL-3.0 component):
+# Build of the MangoScango fork (real/mangoscango, GPL-3.0 component):
 # the myPSN2-panel edition of PS5 Account Tools. Separate from the Freedom
 # resident build (build-fw1440.yml): different SDK usage (prospero.mk) and
 # two homebrew libraries (libmicrohttpd, sqlite3) that the source-built SDK
@@ -16,6 +16,7 @@ on:
       - main
       - "arena/**"
     paths:
+      - "real/mangoscango/**"
       - "fork/mangoscango-mypsn2/**"
       - ".github/workflows/build-mangoscango-fork.yml"
       - "tools/console/build-payload-sdk.sh"
@@ -128,7 +129,7 @@ jobs:
         run: |
           set -uo pipefail
           export LLVM_CONFIG="$(command -v llvm-config-18)"
-          if ! make -C fork/mangoscango-mypsn2 PS5_PAYLOAD_SDK="$RUNNER_TEMP/ps5-payload-sdk" > fork-make.out 2>&1; then
+          if ! make -C real/mangoscango PS5_PAYLOAD_SDK="$RUNNER_TEMP/ps5-payload-sdk" > fork-make.out 2>&1; then
             echo "::error::fork make failed; error lines:"
             grep -E "error:|Error|undefined|fatal" fork-make.out | head -20 \
               | while IFS= read -r l; do echo "::error::$l"; done
@@ -136,13 +137,13 @@ jobs:
             tail -12 fork-make.out | while IFS= read -r l; do echo "::error::$l"; done
             exit 1
           fi
-          ls -la fork/mangoscango-mypsn2/*.elf
-          file fork/mangoscango-mypsn2/*.elf
+          ls -la real/mangoscango/*.elf
+          file real/mangoscango/*.elf
 
       - name: Upload fork ELF artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mangoscango-mypsn2-${{ github.sha }}
-          path: fork/mangoscango-mypsn2/*.elf
+          path: real/mangoscango/*.elf
           if-no-files-found: error
           retention-days: 14
