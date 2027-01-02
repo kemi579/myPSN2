@@ -100,10 +100,12 @@ jobs:
           set -euo pipefail
           export PS5_PAYLOAD_SDK="$RUNNER_TEMP/ps5-payload-sdk"
           export LLVM_CONFIG="$(command -v llvm-config-18)"
-          wget -q https://www.sqlite.org/2024/sqlite-amalgamation-3460100.zip
-          unzip -q sqlite-amalgamation-3460100.zip
-          cd sqlite-amalgamation-3460100
-          "$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 \
+          curl -fsSL -o sqlite-amalgamation-3460100.zip https://www.sqlite.org/2024/sqlite-amalgamation-3460100.zip \
+            || { echo "::error::sqlite download failed"; exit 1; }
+          unzip -q sqlite-amalgamation-3460100.zip \
+            || { echo "::error::sqlite unzip failed"; exit 1; }
+          cd sqlite-amalgamation-3460100 || exit 1
+          if ! "$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 \
             -DSQLITE_THREADSAFE=2 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DQS=0 \
             -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_LOAD_EXTENSION \
             -DSQLITE_OMIT_AUTHORIZATION -DSQLITE_OMIT_TRACE \
@@ -114,12 +116,16 @@ jobs:
             -DSQLITE_OMIT_DESERIALIZE -DSQLITE_OMIT_LOOKASIDE \
             -DSQLITE_OMIT_COMPLETE -DSQLITE_OMIT_AUTOMATIC_INDEX \
             -DSQLITE_OMIT_CTE -DSQLITE_OMIT_WINDOWFUNC -DSQLITE_OMIT_VACUUM \
-            -c sqlite3.c -o sqlite3.o
+            -c sqlite3.c -o sqlite3.o > sqlite-build.out 2>&1; then
+            echo "::error::sqlite3 compile failed:"
+            grep -E "error:" sqlite-build.out | head -15 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
           HB="$PS5_PAYLOAD_SDK/target/user/homebrew"
           mkdir -p "$HB/lib" "$HB/include"
           cp sqlite3.h "$HB/include/"
           ar rcs "$HB/lib/libsqlite3.a" sqlite3.o
-          test -f "$HB/lib/libsqlite3.a"
+          test -f "$HB/lib/libsqlite3.a" || { echo "::error::libsqlite3.a missing"; exit 1; }
 
       - name: Build the fork ELF
         run: |
