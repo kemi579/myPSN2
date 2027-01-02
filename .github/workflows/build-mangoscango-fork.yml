@@ -1,0 +1,150 @@
+# Build of the MangoScango fork (repository root, GPL-3.0):
+# the myPSN2-panel edition of PS5 Account Tools. Separate from the Freedom
+# resident build (build-fw1440.yml): different SDK usage (prospero.mk) and
+# two homebrew libraries (libmicrohttpd, sqlite3) that the source-built SDK
+# does not ship, so they are built here into the SDK homebrew prefix:
+#  - libmicrohttpd 1.0.1 via the exact recipe from ps5-payload-dev/websrv
+#    (libmicrohttpd.sh);
+#  - sqlite3 3.46.1 amalgamation with the read-only OMIT profile used by
+#    elf-arsenal for the same Sony app.db APIs.
+name: Build MangoScango myPSN2 fork
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - "arena/**"
+    paths:
+      - "Makefile"
+      - "src/**"
+      - "assets/**"
+      - ".github/workflows/build-mangoscango-fork.yml"
+      - "tools/console/build-payload-sdk.sh"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mangofork-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build mangoscango-mypsn2 ELF
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ZIG_VERSION: "0.13.0"
+      PS5_SDK_COMMIT: dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
+      LLVM_CONFIG: llvm-config-18
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            clang-18 lld-18 llvm-18 make tar unzip wget xz-utils file git binutils
+
+      - name: Build the pinned PS5 payload SDK
+        run: |
+          set -euo pipefail
+          bash tools/console/build-payload-sdk.sh \
+            "$RUNNER_TEMP/ps5-payload-sdk" \
+            "$RUNNER_TEMP/ps5-payload-sdk-src" \
+            "$RUNNER_TEMP/ps5-payload-sdk-verify"
+          test -x "$RUNNER_TEMP/ps5-payload-sdk/bin/prospero-clang"
+          echo "PS5_PAYLOAD_SDK=$RUNNER_TEMP/ps5-payload-sdk" >> "$GITHUB_ENV"
+
+      - name: Build libmicrohttpd into the SDK homebrew prefix
+        run: |
+          set -uo pipefail
+          export PS5_PAYLOAD_SDK="$RUNNER_TEMP/ps5-payload-sdk"
+          # Bare LLVM_CONFIG breaks prospero-llvm-config after cd (see
+          # build-payload-sdk.sh); export the absolute path.
+          export LLVM_CONFIG="$(command -v llvm-config-18)"
+          source "$PS5_PAYLOAD_SDK/toolchain/prospero.sh"
+          if ! curl -fsSL -o libmicrohttpd-1.0.1.tar.gz https://ftp.gnu.org/gnu/libmicrohttpd/libmicrohttpd-1.0.1.tar.gz; then
+            echo "::error::tarball download failed"
+            exit 1
+          fi
+          tar xf libmicrohttpd-1.0.1.tar.gz || { echo "::error::tar failed"; exit 1; }
+          cd libmicrohttpd-1.0.1 || { echo "::error::cd failed; ls:"; ls | head -20 | while IFS= read -r l; do echo "::error::$l"; done; exit 1; }
+          if ! CFLAGS="-O1" ./configure --prefix="$PS5_HBROOT" --host=x86_64 \
+              --disable-shared --enable-static --disable-curl --disable-examples > configure.out 2>&1; then
+            echo "::error::configure failed; config.log errors:"
+            grep -E "error:|cannot|fatal|Error|exit 77" config.log | tail -15 \
+              | while IFS= read -r l; do echo "::error::$l"; done
+            echo "::error::configure.out tail:"
+            tail -10 configure.out | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
+          if ! make -j2 install DESTDIR="$PS5_PAYLOAD_SDK/target" > make.out 2>&1; then
+            echo "::error::make install failed:"
+            grep -E "error:|Error|undefined" make.out | tail -15 \
+              | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
+          HB="$PS5_PAYLOAD_SDK/target/user/homebrew"
+          if [[ ! -f "$HB/lib/libmicrohttpd.a" ]]; then
+            echo "::error::libmicrohttpd.a missing under $HB/lib:"
+            find "$HB" -maxdepth 3 | head -25 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
+
+      - name: Build sqlite3 into the SDK homebrew prefix
+        run: |
+          set -euo pipefail
+          export PS5_PAYLOAD_SDK="$RUNNER_TEMP/ps5-payload-sdk"
+          export LLVM_CONFIG="$(command -v llvm-config-18)"
+          curl -fsSL -o sqlite-amalgamation-3460100.zip https://www.sqlite.org/2024/sqlite-amalgamation-3460100.zip \
+            || { echo "::error::sqlite download failed"; exit 1; }
+          unzip -q sqlite-amalgamation-3460100.zip \
+            || { echo "::error::sqlite unzip failed"; exit 1; }
+          cd sqlite-amalgamation-3460100 || exit 1
+          if ! "$PS5_PAYLOAD_SDK/bin/prospero-clang" -O2 \
+            -DSQLITE_THREADSAFE=2 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DQS=0 \
+            -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_LOAD_EXTENSION \
+            -DSQLITE_OMIT_AUTHORIZATION -DSQLITE_OMIT_TRACE \
+            -DSQLITE_OMIT_PROGRESS_CALLBACK -DSQLITE_OMIT_DECLTYPE \
+            -DSQLITE_OMIT_GET_TABLE -DSQLITE_OMIT_INCRBLOB \
+            -DSQLITE_OMIT_TCL_VARIABLE -DSQLITE_OMIT_SHARED_CACHE \
+            -DSQLITE_OMIT_LOCALTIME -DSQLITE_OMIT_UTF16 \
+            -DSQLITE_OMIT_DESERIALIZE -DSQLITE_OMIT_LOOKASIDE \
+            -DSQLITE_OMIT_COMPLETE -DSQLITE_OMIT_AUTOMATIC_INDEX \
+            -c sqlite3.c -o sqlite3.o > sqlite-build.out 2>&1; then
+            echo "::error::sqlite3 compile failed:"
+            grep -E "error:" sqlite-build.out | head -15 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
+          HB="$PS5_PAYLOAD_SDK/target/user/homebrew"
+          mkdir -p "$HB/lib" "$HB/include"
+          cp sqlite3.h "$HB/include/"
+          ar rcs "$HB/lib/libsqlite3.a" sqlite3.o
+          test -f "$HB/lib/libsqlite3.a" || { echo "::error::libsqlite3.a missing"; exit 1; }
+
+      - name: Build the fork ELF
+        run: |
+          set -uo pipefail
+          export LLVM_CONFIG="$(command -v llvm-config-18)"
+          if ! make PS5_PAYLOAD_SDK="$RUNNER_TEMP/ps5-payload-sdk" > fork-make.out 2>&1; then
+            echo "::error::fork make failed; error lines:"
+            grep -E "error:|Error|undefined|fatal" fork-make.out | head -20 \
+              | while IFS= read -r l; do echo "::error::$l"; done
+            echo "::error::fork-make.out tail:"
+            tail -12 fork-make.out | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
+          ls -la mangoscango-mypsn2.elf
+          file mangoscango-mypsn2.elf
+
+      - name: Upload fork ELF artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mangoscango-mypsn2-${{ github.sha }}
+          path: mangoscango-mypsn2.elf
+          if-no-files-found: error
+          retention-days: 14
